@@ -631,6 +631,19 @@ const applyRemoteData = (type: string, data: any) => {
 };
 
 let realtimeInitialized = false;
+const cdcSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleTableSync(table: string) {
+  const normalizedTable = table === 'matalomba' ? 'mata_lomba' : table;
+  const existingTimer = cdcSyncTimers.get(normalizedTable);
+  if (existingTimer) clearTimeout(existingTimer);
+  const timer = setTimeout(() => {
+    cdcSyncTimers.delete(normalizedTable);
+    StorageService.syncTableFromSupabase(normalizedTable).catch(() => {});
+  }, 180);
+  cdcSyncTimers.set(normalizedTable, timer);
+}
+
 function ensureRealtimeSubscribed() {
   if (typeof window === 'undefined' || realtimeInitialized) return;
   realtimeInitialized = true;
@@ -650,18 +663,31 @@ function ensureRealtimeSubscribed() {
     }
   });
 
+  // Sinkronisasi ulang cepat ketika koneksi internet kembali atau pengguna membuka tab kembali
+  window.addEventListener('online', () => {
+    StorageService.syncFromSupabase().catch(() => {});
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      StorageService.syncFromSupabase().catch(() => {});
+    }
+  });
+
   // Berlangganan Live Real-Time dari Supabase (Cross-Device & Cross-Network)
   subscribeToRealtimeChanges((type, payload) => {
     // 1. Jika event dari Realtime Broadcast
     if (payload?.data) {
       applyRemoteData(type, payload.data);
       notifyLocalSubscribers(type, payload.data);
+    } else if (payload?.compact && type && !type.startsWith('postgres_')) {
+      scheduleTableSync(type);
     }
 
     // 2. Jika event dari Supabase Postgres CDC (INSERT / UPDATE / DELETE)
     if (type.startsWith('postgres_') && payload?.table) {
       StorageService.applyCdcPayload(payload);
-      StorageService.syncTableFromSupabase(payload.table).catch(() => {});
+      scheduleTableSync(payload.table);
     }
 
     notifyLocalSubscribers(type, payload);
@@ -672,6 +698,9 @@ function ensureRealtimeSubscribed() {
 if (typeof window !== 'undefined') {
   ensureRealtimeSubscribed();
 }
+
+let lastSavedConfigSnapshot = '';
+let lastSavedConfigAt = 0;
 
 export const StorageService = {
   // Broadcaster: Sinkronisasi Multi-Tab lokal dan Multi-Device via Supabase Realtime
@@ -701,8 +730,9 @@ export const StorageService = {
 
     if (table === 'event_config') {
       if (newRecord) {
-        localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(newRecord));
-        notifyLocalSubscribers('event_config', newRecord);
+        const mergedConfig = { ...DEFAULT_EVENT_CONFIG, ...newRecord };
+        localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(mergedConfig));
+        notifyLocalSubscribers('event_config', mergedConfig);
       }
       return;
     }
@@ -1319,13 +1349,25 @@ export const StorageService = {
   },
 
   saveEventConfig(cfg: EventConfig) {
-    localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(cfg));
+    const serialized = JSON.stringify(cfg);
+    const now = Date.now();
+    localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, serialized);
+    // Cegah penulisan ganda ke Supabase apabila konfigurasi persis sama baru saja disimpan (< 1 detik)
+    if (serialized === lastSavedConfigSnapshot && now - lastSavedConfigAt < 1000) {
+      notifyLocalSubscribers('event_config', cfg);
+      return;
+    }
+    lastSavedConfigSnapshot = serialized;
+    lastSavedConfigAt = now;
     this.broadcastChange('event_config', cfg);
     fireAndForget(supabase.from('event_config').upsert([{ id: 'default_config', ...cfg }], { onConflict: 'id' }));
   },
 
   async saveEventConfigAsync(cfg: EventConfig): Promise<any> {
-    localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(cfg));
+    const serialized = JSON.stringify(cfg);
+    lastSavedConfigSnapshot = serialized;
+    lastSavedConfigAt = Date.now();
+    localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, serialized);
     this.broadcastChange('event_config', cfg);
     const { data, error } = await supabase.from('event_config').upsert([{ id: 'default_config', ...cfg }], { onConflict: 'id' });
     if (error) throw error;

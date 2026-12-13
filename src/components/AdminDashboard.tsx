@@ -53,7 +53,12 @@ import {
   VotingCategory
 } from '../types';
 import { DEFAULT_PAKET_LOMBA, StorageService, compressImageFile } from '../services/storage';
-import { SUPABASE_SCHEMA_SQL, SUPABASE_URL } from '../services/supabase';
+import {
+  SUPABASE_SCHEMA_SQL,
+  SUPABASE_STORAGE_BUCKET,
+  SUPABASE_URL,
+  uploadToSupabaseStorage
+} from '../services/supabase';
 import { PrintModeType, PrintReportView } from './PrintReportView';
 import { soundService } from '../services/sound';
 import { useDebouncedAutoSave } from '../hooks/useDebouncedAutoSave';
@@ -1211,13 +1216,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 800, 800, 0.9);
-      if (compressed) {
-        const updated = { ...localConfig, logoUrl: compressed };
+      const storageUrl = await uploadToSupabaseStorage(file, 'logo', 'logo_resmi');
+      const finalUrl = storageUrl || (await compressImageFile(file, 800, 800, 0.9));
+      if (finalUrl) {
+        const updated = { ...localConfig, logoUrl: finalUrl };
         setLocalConfig(updated);
         StorageService.saveEventConfig(updated);
         onUpdateEventConfig(updated);
-        showAlert('success', 'Foto profil / logo resmi kegiatan berhasil diperbarui dan disimpan!');
+        showAlert('success', storageUrl
+          ? `Foto profil diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & disinkronkan real-time!`
+          : 'Foto profil / logo resmi kegiatan berhasil diperbarui dan disimpan!'
+        );
       }
     } catch (err) {
       console.error('Logo upload error:', err);
@@ -1229,13 +1238,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 1920, 1080, 0.82);
-      if (compressed) {
-        const updated = { ...localConfig, backgroundUrl: compressed };
+      const storageUrl = await uploadToSupabaseStorage(file, 'background', 'bg_publik');
+      const finalUrl = storageUrl || (await compressImageFile(file, 1920, 1080, 0.82));
+      if (finalUrl) {
+        const updated = { ...localConfig, backgroundUrl: finalUrl };
         setLocalConfig(updated);
         StorageService.saveEventConfig(updated);
         onUpdateEventConfig(updated);
-        showAlert('success', 'Gambar latar belakang (background) aplikasi berhasil diperbarui secara dinamis!');
+        showAlert('success', storageUrl
+          ? `Background diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & aktif real-time di halaman publik!`
+          : 'Gambar latar belakang (background) aplikasi berhasil diperbarui secara dinamis!'
+        );
       }
     } catch (err) {
       console.error('Background upload error:', err);
@@ -1247,13 +1260,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 1000, 1000, 0.9);
-      if (compressed) {
-        const updated = { ...localConfig, qrisImageUrl: compressed };
+      const storageUrl = await uploadToSupabaseStorage(file, 'qris', 'qris_dana');
+      const finalUrl = storageUrl || (await compressImageFile(file, 1000, 1000, 0.9));
+      if (finalUrl) {
+        const updated = { ...localConfig, qrisImageUrl: finalUrl };
         setLocalConfig(updated);
         StorageService.saveEventConfig(updated);
         onUpdateEventConfig(updated);
-        showAlert('success', 'Gambar Kode QRIS DANA berhasil diunggah & disimpan untuk pembelian suara!');
+        showAlert('success', storageUrl
+          ? `Kode QRIS DANA diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & aktif real-time!`
+          : 'Gambar Kode QRIS DANA berhasil diunggah & disimpan untuk pembelian suara!'
+        );
       }
     } catch (err) {
       console.error('QRIS upload error:', err);
@@ -1261,9 +1278,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const storageUrl = await uploadToSupabaseStorage(file, 'audio', 'bgm_acara');
+    if (storageUrl) {
+      const updated = { ...localConfig, bgmAudioUrl: storageUrl };
+      setLocalConfig(updated);
+      StorageService.saveEventConfig(updated);
+      onUpdateEventConfig(updated);
+      soundService.playCustomAudio(storageUrl);
+      setIsAudioPreviewPlaying(true);
+      showAlert('success', `Musik latar berhasil diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & diputar!`);
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -3634,7 +3663,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     INTEGRASI DATABASE SUPABASE (REAL-TIME) & KODE SQL
                   </h3>
                   <p className="text-xs text-stone-400 mt-0.5">
-                    Terhubung ke <span className="font-mono text-emerald-300">{SUPABASE_URL}</span>. Salin kode SQL di bawah ini dan jalankan di menu <strong>SQL Editor</strong> Supabase agar seluruh data & live sync real-time berjalan otomatis.
+                    Terhubung ke <span className="font-mono text-emerald-300">{SUPABASE_URL}</span> • Storage Bucket: <span className="font-mono text-amber-300 font-bold">{SUPABASE_STORAGE_BUCKET}</span>. Salin kode SQL di bawah ini dan jalankan di menu <strong>SQL Editor</strong> Supabase agar seluruh tabel, bucket storage &amp; live sync real-time berjalan otomatis.
                   </p>
                 </div>
 
@@ -4757,7 +4786,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Kode SQL Skema Database Supabase (Real-Time)
                 </h3>
                 <p className="text-[11px] text-stone-400 mt-0.5">
-                  Proyek: <span className="font-mono text-emerald-300">{SUPABASE_URL}</span> • Jalankan di Supabase SQL Editor.
+                  Proyek: <span className="font-mono text-emerald-300">{SUPABASE_URL}</span> • Storage: <span className="font-mono text-amber-300">{SUPABASE_STORAGE_BUCKET}</span> • Jalankan di Supabase SQL Editor.
                 </p>
               </div>
               <div className="flex items-center gap-2">

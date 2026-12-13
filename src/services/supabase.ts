@@ -1,39 +1,41 @@
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 
-// Supabase Connection Credentials
+// Supabase Connection Credentials (Proyek: fknluftshbuqefrfryua)
 // Note: When URL includes '/rest/v1/', strip it to get the standard Supabase Project Origin
-const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://sterzffkhjvfzmplrqem.supabase.co/rest/v1/';
+const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://fknluftshbuqefrfryua.supabase.co/rest/v1/';
 export const SUPABASE_URL = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
 
 export const SUPABASE_ANON_KEY =
   import.meta.env?.VITE_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN0ZXJ6ZmZraGp2ZnptcGxycWVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNTY4MTcsImV4cCI6MjExMjczMjgxN30.7QMbDv5VXWg46SYzCheMvEKlGqTrMFO_GkBZOkP8iEo';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZrbmx1ZnRzaGJ1cWVmcmZyeXVhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNjA4ODAsImV4cCI6MjExMjczNjg4MH0.Lxdi-04AO_UDjIl6CHNIk-OR9zNRwVFqlzacz2jtQ9Q';
 
 export const SUPABASE_PUBLISHABLE_KEY =
   import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  'sb_publishable_nG2YaJmgwt_28IGbUzNubw_EZFPZTT3';
+  'sb_publishable_qh3-H4gzcGCVjeDOt2QcGA_pXzQ2BWl';
+
+export const SUPABASE_STORAGE_BUCKET =
+  import.meta.env?.VITE_SUPABASE_STORAGE_BUCKET || 'S-IMPEL DIGITAL';
 
 // Service Role Key: Digunakan khusus untuk operasi server-side / admin backend dengan bypass RLS
 export const SUPABASE_SERVICE_ROLE_KEY =
-  import.meta.env?.SUPABASE_SERVICE_ROLE_KEY ||
-  '';
+  import.meta.env?.SUPABASE_SERVICE_ROLE_KEY || '';
 
 export const SUPABASE_SECRET_KEY =
-  import.meta.env?.SUPABASE_SECRET_KEY ||
-  '';
+  import.meta.env?.SUPABASE_SECRET_KEY || '';
 
 /**
- * 1. Client-Side Supabase Client (Public & Anon)
- * Digunakan untuk operasi publik di browser, autentikasi voter/juri, dan Realtime Subscriptions
+ * 1. Client-Side Supabase Client (Singleton Public & Anon)
+ * Digunakan untuk seluruh operasi browser, Storage ('S-IMPEL DIGITAL'), dan Realtime Subscriptions
  */
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
+    detectSessionInUrl: true,
   },
   realtime: {
     params: {
-      eventsPerSecond: 10,
+      eventsPerSecond: 25,
     },
   },
 });
@@ -43,7 +45,7 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON
  * Gunakan hanya jika dijalankan di Node.js / backend route yang aman
  */
 export const getSupabaseAdmin = (): SupabaseClient => {
-  return createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  return createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -52,12 +54,77 @@ export const getSupabaseAdmin = (): SupabaseClient => {
 };
 
 /**
- * 2. Supabase Real-Time Broadcast & Subscription Service
- * Menyediakan kanal sinkronisasi live real-time antar perangkat dan jendela browser
+ * Helper Upload File ke Supabase Storage Bucket: "S-IMPEL DIGITAL"
+ * Mengembalikan Public URL jika sukses, atau null jika offline / bucket belum aktif (fallback aman ke data lokal).
+ */
+export const uploadToSupabaseStorage = async (
+  file: File | Blob,
+  folder: string,
+  fileNameHint?: string
+): Promise<string | null> => {
+  try {
+    const rawExt =
+      file instanceof File && file.name.includes('.')
+        ? file.name.split('.').pop()?.toLowerCase()
+        : (file.type?.split('/')[1]?.split('+')[0] || 'bin');
+    const safeExt = (rawExt || 'bin').replace(/[^a-z0-9]/g, '');
+    const cleanBase = (fileNameHint || (file instanceof File ? file.name.replace(/\.[^.]+$/, '') : 'asset'))
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .slice(0, 40);
+    const objectPath = `${folder}/${Date.now()}_${cleanBase}.${safeExt}`;
+
+    const { error } = await supabase.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .upload(objectPath, file, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: file.type || undefined,
+      });
+
+    if (error) {
+      console.warn(`[Supabase Storage "${SUPABASE_STORAGE_BUCKET}"] Upload fallback:`, error.message);
+      return null;
+    }
+
+    const { data: publicData } = supabase.storage
+      .from(SUPABASE_STORAGE_BUCKET)
+      .getPublicUrl(objectPath);
+
+    return publicData?.publicUrl || null;
+  } catch (err) {
+    console.warn(`[Supabase Storage "${SUPABASE_STORAGE_BUCKET}"] Error:`, err);
+    return null;
+  }
+};
+
+/**
+ * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service
+ * Menyediakan kanal sinkronisasi live real-time cepat & akurat antar semua perangkat pengguna
  */
 const CHANNEL_NAME = 'simpel_digital_realtime_v1';
+const TAB_SENDER_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+const MAX_BROADCAST_DATA_CHARS = 48000;
+
 let realtimeChannel: RealtimeChannel | null = null;
+let isChannelSubscribed = false;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<(event: string, payload?: any) => void>();
+
+const scheduleReconnect = () => {
+  if (reconnectTimer || typeof window === 'undefined') return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (realtimeChannel) {
+      try {
+        supabase.removeChannel(realtimeChannel);
+      } catch {}
+      realtimeChannel = null;
+    }
+    isChannelSubscribed = false;
+    initSupabaseRealtime();
+  }, 2000);
+};
 
 export const initSupabaseRealtime = (): RealtimeChannel => {
   if (realtimeChannel) {
@@ -68,24 +135,26 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
     realtimeChannel = supabase.channel(CHANNEL_NAME, {
       config: {
         broadcast: {
-          self: false, // Jangan kirim kembali ke jendela/tab pengirim
+          self: false, // Jangan kirim kembali ke tab pengirim
         },
       },
     });
 
     // A. Dengarkan Realtime Broadcast antar browser/device
     realtimeChannel.on('broadcast', { event: 'data_changed' }, (payload) => {
-      const type = payload?.payload?.type || 'remote_update';
+      const inner = payload?.payload;
+      if (inner?.senderId && inner.senderId === TAB_SENDER_ID) return;
+      const type = inner?.type || 'remote_update';
       listeners.forEach((callback) => {
         try {
-          callback(type, payload?.payload);
+          callback(type, inner);
         } catch (err) {
           console.warn('[Supabase Realtime] Listener error:', err);
         }
       });
     });
 
-    // B. Dengarkan Postgres CDC (Change Data Capture) jika tabel database ada
+    // B. Dengarkan Postgres CDC (Change Data Capture) untuk seluruh tabel database
     realtimeChannel.on(
       'postgres_changes',
       { event: '*', schema: 'public' },
@@ -100,12 +169,13 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
       }
     );
 
-    // Subscribe ke kanal
+    // Subscribe ke kanal dengan auto-reconnect bila terputus
     realtimeChannel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
-        // Connected to Supabase Realtime
-      } else if (status === 'CHANNEL_ERROR') {
-        console.warn('[Supabase Realtime] Channel subscription error');
+        isChannelSubscribed = true;
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        isChannelSubscribed = false;
+        scheduleReconnect();
       }
     });
 
@@ -117,24 +187,44 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
 };
 
 /**
- * Mengirimkan sinyal pembaruan data secara Real-Time ke semua klien / perangkat lain
+ * Mengirimkan sinyal pembaruan data secara Real-Time ke semua klien / perangkat lain.
+ * Payload besar (gambar/tanda tangan) otomatis dipadatkan menjadi sinyal ringkas agar tidak gagal kirim.
  */
 export const broadcastRealtimeChange = async (type: string, data?: any): Promise<void> => {
   try {
     if (!realtimeChannel) {
       initSupabaseRealtime();
     }
-    if (realtimeChannel) {
-      await realtimeChannel.send({
-        type: 'broadcast',
-        event: 'data_changed',
-        payload: {
-          type,
-          data,
-          timestamp: Date.now(),
-        },
-      });
+    if (!realtimeChannel || !isChannelSubscribed) {
+      return;
     }
+
+    let compact = false;
+    let payloadData = data;
+    if (data !== undefined) {
+      try {
+        const serialized = JSON.stringify(data);
+        if (serialized.length > MAX_BROADCAST_DATA_CHARS) {
+          compact = true;
+          payloadData = undefined;
+        }
+      } catch {
+        compact = true;
+        payloadData = undefined;
+      }
+    }
+
+    await realtimeChannel.send({
+      type: 'broadcast',
+      event: 'data_changed',
+      payload: {
+        type,
+        data: payloadData,
+        compact,
+        senderId: TAB_SENDER_ID,
+        timestamp: Date.now(),
+      },
+    });
   } catch (err) {
     console.warn('[Supabase Realtime] Send broadcast failed:', err);
   }
@@ -155,9 +245,10 @@ export const subscribeToRealtimeChanges = (callback: (type: string, payload?: an
 };
 
 export const SUPABASE_SCHEMA_SQL = `-- ==============================================================================
--- SKEMA DATABASE LENGKAP: APLIKASI PENILAIAN LOMBA DIGITAL (S-IMPEL DIGITAL)
--- Proyek Supabase: sterzffkhjvfzmplrqem
--- URL: https://sterzffkhjvfzmplrqem.supabase.co
+-- SKEMA DATABASE & STORAGE LENGKAP: APLIKASI PENILAIAN LOMBA DIGITAL (S-IMPEL DIGITAL)
+-- Proyek Supabase: fknluftshbuqefrfryua
+-- URL: https://fknluftshbuqefrfryua.supabase.co
+-- Nama Storage Bucket: S-IMPEL DIGITAL
 -- Jalankan skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
 
@@ -324,6 +415,38 @@ BEGIN
         EXECUTE format('CREATE POLICY "Allow authenticated full access" ON public.%I FOR ALL TO authenticated USING (true) WITH CHECK (true);', tbl);
     END LOOP;
 END $$;
+
+-- ==============================================================================
+-- STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK
+-- ==============================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
+ON CONFLICT (id) DO UPDATE SET public = true;
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Read"
+ON storage.objects FOR SELECT
+TO anon, authenticated
+USING (bucket_id = 'S-IMPEL DIGITAL');
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Insert"
+ON storage.objects FOR INSERT
+TO anon, authenticated
+WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Update"
+ON storage.objects FOR UPDATE
+TO anon, authenticated
+USING (bucket_id = 'S-IMPEL DIGITAL')
+WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Delete"
+ON storage.objects FOR DELETE
+TO anon, authenticated
+USING (bucket_id = 'S-IMPEL DIGITAL');
 
 -- ==============================================================================
 -- REPLICA IDENTITY FULL & SUPABASE REALTIME REPLICATION

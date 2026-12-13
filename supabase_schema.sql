@@ -1,7 +1,8 @@
 -- ==============================================================================
--- SKEMA DATABASE LENGKAP: APLIKASI PENILAIAN LOMBA DIGITAL (S-IMPEL DIGITAL)
--- Proyek Supabase: sterzffkhjvfzmplrqem
--- URL: https://sterzffkhjvfzmplrqem.supabase.co
+-- SKEMA DATABASE & STORAGE LENGKAP: APLIKASI PENILAIAN LOMBA DIGITAL (S-IMPEL DIGITAL)
+-- Proyek Supabase: fknluftshbuqefrfryua
+-- URL: https://fknluftshbuqefrfryua.supabase.co
+-- Nama Storage Bucket: S-IMPEL DIGITAL
 -- Jalankan skrip ini langsung di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
 
@@ -141,7 +142,6 @@ CREATE TABLE IF NOT EXISTS public.vote_records (
 
 -- ==============================================================================
 -- PENGATURAN ROW LEVEL SECURITY (RLS) & POLICY AKSES LENGKAP (CRUD)
--- Mengizinkan aplikasi membaca & menyimpan data menggunakan Anon/Publishable Key
 -- ==============================================================================
 
 ALTER TABLE public.event_config ENABLE ROW LEVEL SECURITY;
@@ -172,8 +172,39 @@ BEGIN
 END $$;
 
 -- ==============================================================================
--- AKTIFKAN REPLICA IDENTITY FULL PADA SETIAP TABEL
--- Agar Supabase Realtime CDC mengirimkan data baris lengkap saat UPDATE & DELETE
+-- INISIALISASI STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK
+-- ==============================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
+ON CONFLICT (id) DO UPDATE SET public = true;
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Read"
+ON storage.objects FOR SELECT
+TO anon, authenticated
+USING (bucket_id = 'S-IMPEL DIGITAL');
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Insert"
+ON storage.objects FOR INSERT
+TO anon, authenticated
+WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Update"
+ON storage.objects FOR UPDATE
+TO anon, authenticated
+USING (bucket_id = 'S-IMPEL DIGITAL')
+WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
+CREATE POLICY "S-IMPEL DIGITAL Public Delete"
+ON storage.objects FOR DELETE
+TO anon, authenticated
+USING (bucket_id = 'S-IMPEL DIGITAL');
+
+-- ==============================================================================
+-- REPLICA IDENTITY FULL & SUPABASE REALTIME REPLICATION (IDEMPOTEN)
 -- ==============================================================================
 ALTER TABLE public.event_config REPLICA IDENTITY FULL;
 ALTER TABLE public.users REPLICA IDENTITY FULL;
@@ -184,10 +215,6 @@ ALTER TABLE public.voting_categories REPLICA IDENTITY FULL;
 ALTER TABLE public.topup_requests REPLICA IDENTITY FULL;
 ALTER TABLE public.vote_records REPLICA IDENTITY FULL;
 
--- ==============================================================================
--- AKTIFKAN FITUR REALTIME PADA SUPABASE REPLICATION (IDEMPOTEN / AMAN DIJALANKAN ULANG)
--- Agar perubahan data langsung tersiar secara live ke semua layar/dashboard
--- ==============================================================================
 DO $$
 DECLARE
     rt_tbl text;
