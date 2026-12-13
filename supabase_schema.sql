@@ -204,6 +204,18 @@ TO anon, authenticated
 USING (bucket_id = 'S-IMPEL DIGITAL');
 
 -- ==============================================================================
+-- HAK AKSES PENUH SCHEMA PUBLIC & STORAGE (MINIMALISIR PEMBATASAN AKSES)
+-- ==============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+
+GRANT USAGE ON SCHEMA storage TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
+
+-- ==============================================================================
 -- REPLICA IDENTITY FULL & SUPABASE REALTIME REPLICATION (IDEMPOTEN)
 -- ==============================================================================
 ALTER TABLE public.event_config REPLICA IDENTITY FULL;

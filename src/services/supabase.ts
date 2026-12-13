@@ -35,7 +35,7 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON
   },
   realtime: {
     params: {
-      eventsPerSecond: 25,
+      eventsPerSecond: 50,
     },
   },
 });
@@ -104,12 +104,68 @@ export const uploadToSupabaseStorage = async (
  */
 const CHANNEL_NAME = 'simpel_digital_realtime_v1';
 const TAB_SENDER_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-const MAX_BROADCAST_DATA_CHARS = 48000;
+const MAX_BROADCAST_DATA_CHARS = 180000;
 
 let realtimeChannel: RealtimeChannel | null = null;
 let isChannelSubscribed = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let hasConnectedOnce = false;
+const pendingBroadcasts = new Map<string, any>();
 const listeners = new Set<(event: string, payload?: any) => void>();
+
+const emitToListeners = (event: string, payload?: any) => {
+  listeners.forEach((callback) => {
+    try {
+      callback(event, payload);
+    } catch (err) {
+      console.warn('[Supabase Realtime] Listener error:', err);
+    }
+  });
+};
+
+const sendRealtimePayload = async (type: string, data?: any): Promise<void> => {
+  if (!realtimeChannel || !isChannelSubscribed) return;
+
+  let compact = false;
+  let payloadData = data;
+  if (data !== undefined) {
+    try {
+      const serialized = JSON.stringify(data);
+      if (serialized.length > MAX_BROADCAST_DATA_CHARS) {
+        compact = true;
+        payloadData = undefined;
+      }
+    } catch {
+      compact = true;
+      payloadData = undefined;
+    }
+  }
+
+  await realtimeChannel.send({
+    type: 'broadcast',
+    event: 'data_changed',
+    payload: {
+      type,
+      data: payloadData,
+      compact,
+      senderId: TAB_SENDER_ID,
+      timestamp: Date.now(),
+    },
+  });
+};
+
+const flushPendingBroadcasts = async () => {
+  if (!realtimeChannel || !isChannelSubscribed || pendingBroadcasts.size === 0) return;
+  const queued = Array.from(pendingBroadcasts.entries());
+  pendingBroadcasts.clear();
+  for (const [type, data] of queued) {
+    try {
+      await sendRealtimePayload(type, data);
+    } catch (err) {
+      console.warn('[Supabase Realtime] Flush queued broadcast failed:', err);
+    }
+  }
+};
 
 const scheduleReconnect = () => {
   if (reconnectTimer || typeof window === 'undefined') return;
@@ -123,7 +179,7 @@ const scheduleReconnect = () => {
     }
     isChannelSubscribed = false;
     initSupabaseRealtime();
-  }, 2000);
+  }, 1200);
 };
 
 export const initSupabaseRealtime = (): RealtimeChannel => {
@@ -136,6 +192,7 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
       config: {
         broadcast: {
           self: false, // Jangan kirim kembali ke tab pengirim
+          ack: false,
         },
       },
     });
@@ -145,13 +202,7 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
       const inner = payload?.payload;
       if (inner?.senderId && inner.senderId === TAB_SENDER_ID) return;
       const type = inner?.type || 'remote_update';
-      listeners.forEach((callback) => {
-        try {
-          callback(type, inner);
-        } catch (err) {
-          console.warn('[Supabase Realtime] Listener error:', err);
-        }
-      });
+      emitToListeners(type, inner);
     });
 
     // B. Dengarkan Postgres CDC (Change Data Capture) untuk seluruh tabel database
@@ -159,20 +210,19 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
       'postgres_changes',
       { event: '*', schema: 'public' },
       (payload) => {
-        listeners.forEach((callback) => {
-          try {
-            callback(`postgres_${payload.table}_${payload.eventType}`, payload);
-          } catch (err) {
-            console.warn('[Supabase Realtime] Postgres CDC listener error:', err);
-          }
-        });
+        emitToListeners(`postgres_${payload.table}_${payload.eventType}`, payload);
       }
     );
 
-    // Subscribe ke kanal dengan auto-reconnect bila terputus
+    // Subscribe ke kanal dengan auto-reconnect cepat & catch-up sync bila terhubung kembali
     realtimeChannel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         isChannelSubscribed = true;
+        flushPendingBroadcasts().catch(() => {});
+        if (hasConnectedOnce) {
+          emitToListeners('realtime_reconnected', { timestamp: Date.now() });
+        }
+        hasConnectedOnce = true;
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         isChannelSubscribed = false;
         scheduleReconnect();
@@ -186,9 +236,14 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
   }
 };
 
+// Mulai koneksi WebSocket Realtime secepat mungkin di browser
+if (typeof window !== 'undefined') {
+  initSupabaseRealtime();
+}
+
 /**
  * Mengirimkan sinyal pembaruan data secara Real-Time ke semua klien / perangkat lain.
- * Payload besar (gambar/tanda tangan) otomatis dipadatkan menjadi sinyal ringkas agar tidak gagal kirim.
+ * Jika kanal WebSocket masih menghubungkan/reconnect, sinyal ditampung di antrean agar tidak hilang.
  */
 export const broadcastRealtimeChange = async (type: string, data?: any): Promise<void> => {
   try {
@@ -196,37 +251,14 @@ export const broadcastRealtimeChange = async (type: string, data?: any): Promise
       initSupabaseRealtime();
     }
     if (!realtimeChannel || !isChannelSubscribed) {
+      pendingBroadcasts.set(type, data);
       return;
     }
 
-    let compact = false;
-    let payloadData = data;
-    if (data !== undefined) {
-      try {
-        const serialized = JSON.stringify(data);
-        if (serialized.length > MAX_BROADCAST_DATA_CHARS) {
-          compact = true;
-          payloadData = undefined;
-        }
-      } catch {
-        compact = true;
-        payloadData = undefined;
-      }
-    }
-
-    await realtimeChannel.send({
-      type: 'broadcast',
-      event: 'data_changed',
-      payload: {
-        type,
-        data: payloadData,
-        compact,
-        senderId: TAB_SENDER_ID,
-        timestamp: Date.now(),
-      },
-    });
+    await sendRealtimePayload(type, data);
   } catch (err) {
-    console.warn('[Supabase Realtime] Send broadcast failed:', err);
+    console.warn('[Supabase Realtime] Send broadcast failed, queuing:', err);
+    pendingBroadcasts.set(type, data);
   }
 };
 
@@ -447,6 +479,18 @@ CREATE POLICY "S-IMPEL DIGITAL Public Delete"
 ON storage.objects FOR DELETE
 TO anon, authenticated
 USING (bucket_id = 'S-IMPEL DIGITAL');
+
+-- ==============================================================================
+-- HAK AKSES PENUH SCHEMA PUBLIC & STORAGE (MINIMALISIR PEMBATASAN AKSES)
+-- ==============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+
+GRANT USAGE ON SCHEMA storage TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
 
 -- ==============================================================================
 -- REPLICA IDENTITY FULL & SUPABASE REALTIME REPLICATION
