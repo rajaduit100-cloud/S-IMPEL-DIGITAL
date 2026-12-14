@@ -7,7 +7,6 @@ import { VoterDashboard } from './components/VoterDashboard';
 import { DanaPaymentModal } from './components/DanaPaymentModal';
 import { StorageService } from './services/storage';
 import { soundService } from './services/sound';
-import { signOutFromSupabase } from './services/supabaseClient.js';
 import { EventConfig, User } from './types';
 import {
   Lock,
@@ -45,11 +44,6 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    // Sinkronisasi otomatis dari database Supabase saat aplikasi dibuka
-    StorageService.syncFromSupabase().then(() => {
-      refreshState();
-    });
-
     const cleanup = StorageService.onRemoteChange(() => {
       refreshState();
     });
@@ -61,7 +55,6 @@ export const App: React.FC = () => {
 
   const handleLogout = () => {
     soundService.playClick();
-    signOutFromSupabase().catch(() => {});
     StorageService.setCurrentUser(null);
     setCurrentUser(null);
     setCurrentView('public');

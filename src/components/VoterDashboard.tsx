@@ -36,7 +36,7 @@ export const VoterDashboard: React.FC<VoterDashboardProps> = ({
   const [searchPeserta, setSearchPeserta] = useState('');
   const [, setDataVersion] = useState(0);
 
-  // Sinkronisasi otomatis data secara Real-Time detik itu juga dari Supabase CDC & Broadcast
+  // Sinkronisasi otomatis data antar tab browser
   useEffect(() => {
     const unsub = StorageService.onRemoteChange(() => {
       setDataVersion(v => v + 1);

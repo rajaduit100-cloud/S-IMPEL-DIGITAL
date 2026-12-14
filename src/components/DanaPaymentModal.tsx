@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { QrCode, Upload, CheckCircle2, Copy, AlertTriangle, ArrowRight, ArrowLeft, ShieldCheck, CreditCard, Sparkles } from 'lucide-react';
 import { EventConfig, TopupRequest, User } from '../types';
 import { StorageService } from '../services/storage';
-import { uploadToSupabaseStorage } from '../services/supabase';
 import { soundService } from '../services/sound';
 
 interface DanaPaymentModalProps {
@@ -42,15 +41,9 @@ export const DanaPaymentModal: React.FC<DanaPaymentModalProps> = ({
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const storageUrl = await uploadToSupabaseStorage(file, 'bukti-transfer', currentUser.username || 'voter');
-    if (storageUrl) {
-      setProofUrl(storageUrl);
-      return;
-    }
 
     const reader = new FileReader();
     reader.onload = () => {

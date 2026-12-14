@@ -27,7 +27,6 @@ import {
   Sparkles,
   RefreshCw,
   Search,
-  ExternalLink,
   PenTool,
   Check,
   Calendar,
@@ -37,9 +36,7 @@ import {
   AlertTriangle,
   RotateCcw,
   Trophy,
-  Medal,
-  Database,
-  Copy
+  Medal
 } from 'lucide-react';
 import {
   EventConfig,
@@ -53,12 +50,6 @@ import {
   VotingCategory
 } from '../types';
 import { DEFAULT_PAKET_LOMBA, StorageService, compressImageFile } from '../services/storage';
-import {
-  SUPABASE_SCHEMA_SQL,
-  SUPABASE_STORAGE_BUCKET,
-  SUPABASE_URL,
-  uploadToSupabaseStorage
-} from '../services/supabase';
 import { PrintModeType, PrintReportView } from './PrintReportView';
 import { soundService } from '../services/sound';
 import { useDebouncedAutoSave } from '../hooks/useDebouncedAutoSave';
@@ -144,7 +135,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [votingCategories, setVotingCategories] = useState(StorageService.getVotingCategories());
   const [localConfig, setLocalConfig] = useState<EventConfig>(eventConfig);
 
-  // Sinkronisasi otomatis data secara Real-Time detik itu juga dari Supabase CDC & Broadcast
+  // Sinkronisasi otomatis data secara Real-Time antar tab browser
   useEffect(() => {
     const unsub = StorageService.onRemoteChange(() => {
       setMataLombaList(StorageService.getMataLomba());
@@ -186,33 +177,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Submissions inspector modal
   const [inspectingSub, setInspectingSub] = useState<NilaiSubmission | null>(null);
-
-  // Supabase SQL schema viewer & copy state
-  const [sqlCopied, setSqlCopied] = useState(false);
-  const [sqlModalOpen, setSqlModalOpen] = useState(false);
-
-  const handleCopySql = async () => {
-    soundService.playClick();
-    try {
-      await navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
-      setSqlCopied(true);
-      showAlert('success', 'Kode SQL Supabase berhasil disalin ke clipboard!');
-      setTimeout(() => setSqlCopied(false), 3000);
-    } catch {
-      showAlert('error', 'Gagal menyalin otomatis. Silakan blok teks SQL lalu tekan Ctrl+C.');
-    }
-  };
-
-  const handleDownloadSql = () => {
-    soundService.playClick();
-    const blob = new Blob([SUPABASE_SCHEMA_SQL], { type: 'text/sql;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'supabase_schema_simpel_digital.sql';
-    link.click();
-    URL.revokeObjectURL(url);
-  };
 
   // ----------------- MODAL DIALOG STATES -----------------
   // 1. Submission Modals (Edit & Reject)
@@ -1250,17 +1214,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const storageUrl = await uploadToSupabaseStorage(file, 'logo', 'logo_resmi');
-      const finalUrl = storageUrl || (await compressImageFile(file, 800, 800, 0.9));
+      const finalUrl = await compressImageFile(file, 800, 800, 0.9);
       if (finalUrl) {
         const updated = { ...localConfig, logoUrl: finalUrl };
         setLocalConfig(updated);
         StorageService.saveEventConfig(updated);
         onUpdateEventConfig(updated);
-        showAlert('success', storageUrl
-          ? `Foto profil diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & disinkronkan real-time!`
-          : 'Foto profil / logo resmi kegiatan berhasil diperbarui dan disimpan!'
-        );
+        showAlert('success', 'Foto profil / logo resmi kegiatan berhasil diperbarui dan disimpan!');
       }
     } catch (err) {
       console.error('Logo upload error:', err);
@@ -1272,17 +1232,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const storageUrl = await uploadToSupabaseStorage(file, 'background', 'bg_publik');
-      const finalUrl = storageUrl || (await compressImageFile(file, 1920, 1080, 0.82));
+      const finalUrl = await compressImageFile(file, 1920, 1080, 0.82);
       if (finalUrl) {
         const updated = { ...localConfig, backgroundUrl: finalUrl };
         setLocalConfig(updated);
         StorageService.saveEventConfig(updated);
         onUpdateEventConfig(updated);
-        showAlert('success', storageUrl
-          ? `Background diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & aktif real-time di halaman publik!`
-          : 'Gambar latar belakang (background) aplikasi berhasil diperbarui secara dinamis!'
-        );
+        showAlert('success', 'Gambar latar belakang (background) aplikasi berhasil diperbarui secara dinamis!');
       }
     } catch (err) {
       console.error('Background upload error:', err);
@@ -1294,17 +1250,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const storageUrl = await uploadToSupabaseStorage(file, 'qris', 'qris_dana');
-      const finalUrl = storageUrl || (await compressImageFile(file, 1000, 1000, 0.9));
+      const finalUrl = await compressImageFile(file, 1000, 1000, 0.9);
       if (finalUrl) {
         const updated = { ...localConfig, qrisImageUrl: finalUrl };
         setLocalConfig(updated);
         StorageService.saveEventConfig(updated);
         onUpdateEventConfig(updated);
-        showAlert('success', storageUrl
-          ? `Kode QRIS DANA diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & aktif real-time!`
-          : 'Gambar Kode QRIS DANA berhasil diunggah & disimpan untuk pembelian suara!'
-        );
+        showAlert('success', 'Gambar Kode QRIS DANA berhasil diunggah & disimpan untuk pembelian suara!');
       }
     } catch (err) {
       console.error('QRIS upload error:', err);
@@ -1312,20 +1264,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const storageUrl = await uploadToSupabaseStorage(file, 'audio', 'bgm_acara');
-    if (storageUrl) {
-      const updated = { ...localConfig, bgmAudioUrl: storageUrl };
-      setLocalConfig(updated);
-      StorageService.saveEventConfig(updated);
-      onUpdateEventConfig(updated);
-      soundService.playCustomAudio(storageUrl);
-      setIsAudioPreviewPlaying(true);
-      showAlert('success', `Musik latar berhasil diunggah ke Storage "${SUPABASE_STORAGE_BUCKET}" & diputar!`);
-      return;
-    }
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -1686,17 +1627,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 >
                   <Edit className="w-3.5 h-3.5" />
                   Edit Data Acara / Lomba
-                </button>
-                <button
-                  onClick={() => {
-                    soundService.playClick();
-                    setSqlModalOpen(true);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-950 hover:bg-emerald-900 text-emerald-200 border border-emerald-700/60 rounded-xl text-xs font-bold cursor-pointer transition-all shadow"
-                  title="Lihat & Salin Kode SQL Database Real-Time Supabase"
-                >
-                  <Database className="w-3.5 h-3.5 text-emerald-400" />
-                  Kode SQL Supabase
                 </button>
                 <button
                   onClick={() => {
@@ -3726,65 +3656,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
-            {/* SECTION 3: INTEGRASI DATABASE SUPABASE (REAL-TIME) & KODE SQL */}
-            <div className="bg-stone-900/90 p-5 rounded-2xl border border-emerald-500/40 space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-stone-800 pb-3">
-                <div>
-                  <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-2">
-                    <Database className="w-4 h-4 text-emerald-400" />
-                    INTEGRASI DATABASE SUPABASE (REAL-TIME) & KODE SQL
-                  </h3>
-                  <p className="text-xs text-stone-400 mt-0.5">
-                    Terhubung ke <span className="font-mono text-emerald-300">{SUPABASE_URL}</span> • Storage Bucket: <span className="font-mono text-amber-300 font-bold">{SUPABASE_STORAGE_BUCKET}</span>. Salin kode SQL di bawah ini dan jalankan di menu <strong>SQL Editor</strong> Supabase agar seluruh tabel, bucket storage &amp; live sync real-time berjalan otomatis.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCopySql}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shadow transition-all ${
-                      sqlCopied
-                        ? 'bg-emerald-500 text-stone-950'
-                        : 'bg-emerald-700 hover:bg-emerald-600 text-white'
-                    }`}
-                  >
-                    {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    {sqlCopied ? 'SQL Tersalin!' : 'Salin Kode SQL'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadSql}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-xl text-xs font-semibold cursor-pointer border border-stone-700"
-                  >
-                    <Download className="w-3.5 h-3.5 text-amber-400" />
-                    Unduh .sql
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundService.playClick();
-                      setSqlModalOpen(true);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-stone-800 hover:bg-stone-700 text-emerald-300 rounded-xl text-xs font-semibold cursor-pointer border border-stone-700"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Tampilan Penuh
-                  </button>
-                </div>
-              </div>
-
-              <div className="bg-stone-950 border border-stone-800 rounded-xl overflow-hidden">
-                <div className="flex items-center justify-between px-3 py-2 bg-stone-900 border-b border-stone-800 text-[11px] text-stone-400 font-mono">
-                  <span>supabase_schema.sql (8 Tabel + RLS Policy + Realtime CDC)</span>
-                  <span className="text-emerald-400 font-bold">● REALTIME READY</span>
-                </div>
-                <pre className="p-3 text-[11px] font-mono text-emerald-200/90 overflow-x-auto max-h-64 overflow-y-auto leading-relaxed whitespace-pre">
-                  {SUPABASE_SCHEMA_SQL}
-                </pre>
-              </div>
-            </div>
-
             {/* SECTION: DATA BACKUP & RESET */}
             <div className="bg-stone-900 p-5 rounded-2xl border border-stone-800 flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -4845,56 +4716,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {confirmModal.confirmText || 'Ya, Lanjutkan'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Kode SQL Database Supabase */}
-      {sqlModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
-          <div className="bg-stone-900 border border-emerald-500/50 rounded-2xl p-6 max-w-4xl w-full max-h-[90vh] flex flex-col space-y-4 text-xs text-stone-100 shadow-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 pb-3">
-              <div>
-                <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-2">
-                  <Database className="w-4 h-4" />
-                  Kode SQL Skema Database Supabase (Real-Time)
-                </h3>
-                <p className="text-[11px] text-stone-400 mt-0.5">
-                  Proyek: <span className="font-mono text-emerald-300">{SUPABASE_URL}</span> • Storage: <span className="font-mono text-amber-300">{SUPABASE_STORAGE_BUCKET}</span> • Jalankan di Supabase SQL Editor.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopySql}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
-                    sqlCopied ? 'bg-emerald-500 text-stone-950' : 'bg-emerald-700 hover:bg-emerald-600 text-white'
-                  }`}
-                >
-                  {sqlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {sqlCopied ? 'Tersalin!' : 'Salin Semua SQL'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadSql}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-xl text-xs font-semibold cursor-pointer border border-stone-700"
-                >
-                  <Download className="w-3.5 h-3.5 text-amber-400" />
-                  Unduh .sql
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSqlModalOpen(false)}
-                  className="text-stone-400 hover:text-white p-1.5 rounded-lg hover:bg-stone-800 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <pre className="flex-1 p-4 bg-stone-950 border border-stone-800 rounded-xl text-[11px] font-mono text-emerald-200/95 overflow-auto leading-relaxed whitespace-pre">
-              {SUPABASE_SCHEMA_SQL}
-            </pre>
           </div>
         </div>
       )}
