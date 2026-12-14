@@ -1,31 +1,22 @@
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 
-// Supabase Connection Credentials (Proyek: fknluftshbuqefrfryua)
-// Note: When URL includes '/rest/v1/', strip it to get the standard Supabase Project Origin
-const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://fknluftshbuqefrfryua.supabase.co/rest/v1/';
+// Supabase Connection Credentials (Proyek: fidnvsdhyswsbnlwifnu)
+// Project URL tanpa '/rest/v1/' untuk inisialisasi resmi @supabase/supabase-js
+const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://fidnvsdhyswsbnlwifnu.supabase.co';
 export const SUPABASE_URL = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
 
 export const SUPABASE_ANON_KEY =
   import.meta.env?.VITE_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZrbmx1ZnRzaGJ1cWVmcmZyeXVhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNjA4ODAsImV4cCI6MjExMjczNjg4MH0.Lxdi-04AO_UDjIl6CHNIk-OR9zNRwVFqlzacz2jtQ9Q';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZpZG52c2RoeXN3c2JubHdpZm51Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNDk3NDEsImV4cCI6MjExMjgyNTc0MX0.IKlwEhM7tSmacMtkWCVyernsJoFFj1QFxUy9p3G_Emo';
 
-export const SUPABASE_PUBLISHABLE_KEY =
-  import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  'sb_publishable_qh3-H4gzcGCVjeDOt2QcGA_pXzQ2BWl';
+export const SUPABASE_TABLE_NAME = 'sirekap';
 
 export const SUPABASE_STORAGE_BUCKET =
   import.meta.env?.VITE_SUPABASE_STORAGE_BUCKET || 'S-IMPEL DIGITAL';
 
-// Service Role Key: Digunakan khusus untuk operasi server-side / admin backend dengan bypass RLS
-export const SUPABASE_SERVICE_ROLE_KEY =
-  import.meta.env?.SUPABASE_SERVICE_ROLE_KEY || '';
-
-export const SUPABASE_SECRET_KEY =
-  import.meta.env?.SUPABASE_SECRET_KEY || '';
-
 /**
  * 1. Client-Side Supabase Client (Singleton Public & Anon)
- * Digunakan untuk seluruh operasi browser, Storage ('S-IMPEL DIGITAL'), dan Realtime Subscriptions
+ * Hanya menggunakan Anon Key (tanpa service_role key di kode frontend/client)
  */
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -39,19 +30,6 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON
     },
   },
 });
-
-/**
- * Server-Side / Admin Client Factory
- * Gunakan hanya jika dijalankan di Node.js / backend route yang aman
- */
-export const getSupabaseAdmin = (): SupabaseClient => {
-  return createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
-};
 
 /**
  * Helper Upload File ke Supabase Storage Bucket: "S-IMPEL DIGITAL"
@@ -99,10 +77,10 @@ export const uploadToSupabaseStorage = async (
 };
 
 /**
- * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service
- * Menyediakan kanal sinkronisasi live real-time cepat & akurat antar semua perangkat pengguna
+ * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service (Tabel: sirekap)
+ * Menyediakan kanal sinkronisasi live real-time cepat & akurat antar semua pengguna dan perangkat
  */
-const CHANNEL_NAME = 'simpel_digital_realtime_v1';
+const CHANNEL_NAME = 'sirekap_realtime_channel_v1';
 const TAB_SENDER_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const MAX_BROADCAST_DATA_CHARS = 180000;
 
@@ -191,7 +169,7 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
     realtimeChannel = supabase.channel(CHANNEL_NAME, {
       config: {
         broadcast: {
-          self: false, // Jangan kirim kembali ke tab pengirim
+          self: false, // Jangan kirim broadcast kembali ke tab pengirim
           ack: false,
         },
       },
@@ -205,16 +183,16 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
       emitToListeners(type, inner);
     });
 
-    // B. Dengarkan Postgres CDC (Change Data Capture) untuk seluruh tabel database
+    // B. Dengarkan Postgres CDC (INSERT, UPDATE, DELETE) langsung pada tabel 'sirekap'
     realtimeChannel.on(
       'postgres_changes',
-      { event: '*', schema: 'public' },
+      { event: '*', schema: 'public', table: SUPABASE_TABLE_NAME },
       (payload) => {
-        emitToListeners(`postgres_${payload.table}_${payload.eventType}`, payload);
+        emitToListeners(`postgres_${SUPABASE_TABLE_NAME}_${payload.eventType}`, payload);
       }
     );
 
-    // Subscribe ke kanal dengan auto-reconnect cepat & catch-up sync bila terhubung kembali
+    // Subscribe ke kanal dengan auto-reconnect & catch-up sync saat terhubung kembali
     realtimeChannel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         isChannelSubscribed = true;
@@ -277,179 +255,71 @@ export const subscribeToRealtimeChanges = (callback: (type: string, payload?: an
 };
 
 export const SUPABASE_SCHEMA_SQL = `-- ==============================================================================
--- SKEMA DATABASE & STORAGE LENGKAP: APLIKASI PENILAIAN LOMBA DIGITAL (S-IMPEL DIGITAL)
--- Proyek Supabase: fknluftshbuqefrfryua
--- URL: https://fknluftshbuqefrfryua.supabase.co
--- Nama Storage Bucket: S-IMPEL DIGITAL
--- Jalankan skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
+-- SKEMA DATABASE TUNGGAL (TABEL: sirekap) & REALTIME - S-IMPEL DIGITAL
+-- Proyek Supabase: fidnvsdhyswsbnlwifnu
+-- URL: https://fidnvsdhyswsbnlwifnu.supabase.co
+-- Nama Tabel Utama: sirekap
+-- Jalankan seluruh skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
 
--- 1. TABEL: event_config (Pengaturan Informasi Acara, Background, BGM & DANA)
-CREATE TABLE IF NOT EXISTS public.event_config (
-    "id" TEXT PRIMARY KEY DEFAULT 'default_config',
-    "judulKegiatan" TEXT DEFAULT 'APLIKASI PENILAIAN LOMBA DIGITAL',
-    "subJudul" TEXT DEFAULT 'S-IMPEL DIGITAL: Sistem Penilaian Digital Terintegrasi & Voting Berbayar',
-    "deskripsi" TEXT DEFAULT 'Ajang bergengsi kejuaraan dengan transparansi penilaian dewan juri secara real-time dan voting berbayar.',
-    "tempat" TEXT DEFAULT 'Jawa Barat',
-    "tanggalWaktu" TEXT DEFAULT 'Hari, Tanggal Bulan Tahun | 08:00 WIB s.d Selesai',
-    "penyelenggara" TEXT DEFAULT 'S-IMPEL DIGITAL',
-    "logoUrl" TEXT DEFAULT '',
-    "backgroundUrl" TEXT DEFAULT '',
-    "backgroundColor" TEXT DEFAULT '#fefce8',
-    "primaryColor" TEXT DEFAULT '#b45309',
-    "secondaryColor" TEXT DEFAULT '#b91c1c',
-    "videoTeaserUrl" TEXT DEFAULT '',
-    "bgmAudioUrl" TEXT DEFAULT '',
-    "bgmEnabled" BOOLEAN DEFAULT true,
-    "bgmVolume" NUMERIC DEFAULT 0.35,
-    "peraturanLomba" JSONB DEFAULT '[]'::jsonb,
-    "nomorDanaAdmin" TEXT DEFAULT '081314420312',
-    "namaAkunDana" TEXT DEFAULT 'S-IMPEL DIGITAL (081314420312)',
-    "qrisImageUrl" TEXT DEFAULT '',
-    "votingClosed" BOOLEAN DEFAULT false,
-    "danaTransferDisabled" BOOLEAN DEFAULT false,
-    "autoApproveWebhookEnabled" BOOLEAN DEFAULT false,
+-- 1. TABEL UTAMA: public.sirekap
+CREATE TABLE IF NOT EXISTS public.sirekap (
+    "id" TEXT PRIMARY KEY,
+    "entity_type" TEXT NOT NULL,
+    "data" JSONB NOT NULL DEFAULT '{}'::jsonb,
+    "nama" TEXT DEFAULT '',
+    "kode" TEXT DEFAULT '',
+    "kategori" TEXT DEFAULT '',
+    "role" TEXT DEFAULT '',
+    "username" TEXT DEFAULT '',
+    "mataLombaId" TEXT DEFAULT '',
+    "pesertaId" TEXT DEFAULT '',
+    "juriId" TEXT DEFAULT '',
+    "voterId" TEXT DEFAULT '',
+    "votingCategoryId" TEXT DEFAULT '',
+    "totalNilai" NUMERIC DEFAULT 0,
+    "jumlahVote" INTEGER DEFAULT 0,
+    "status" TEXT DEFAULT '',
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
     "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 2. TABEL: users (Akun Super Admin, Shadow Admin, Dewan Juri, dan Voter)
-CREATE TABLE IF NOT EXISTS public.users (
-    "id" TEXT PRIMARY KEY,
-    "username" TEXT UNIQUE NOT NULL,
-    "password" TEXT,
-    "name" TEXT NOT NULL,
-    "role" TEXT NOT NULL,
-    "phone" TEXT,
-    "avatarUrl" TEXT DEFAULT '',
-    "assignedMataLombaIds" JSONB DEFAULT '[]'::jsonb,
-    "voteBalance" INTEGER DEFAULT 0,
-    "createdAt" TIMESTAMPTZ DEFAULT NOW()
-);
-
--- 3. TABEL: mata_lomba (Cabang Mata Lomba, Paket Lomba & Kriteria Penilaian)
-CREATE TABLE IF NOT EXISTS public.mata_lomba (
-    "id" TEXT PRIMARY KEY,
-    "kode" TEXT NOT NULL,
-    "nama" TEXT NOT NULL,
-    "kategori" TEXT,
-    "deskripsi" TEXT,
-    "lokasi" TEXT,
-    "jadwal" TEXT,
-    "durasiMaksimalMenit" INTEGER DEFAULT 10,
-    "durasiTargetDetik" INTEGER DEFAULT 420,
-    "kriteriaList" JSONB DEFAULT '[]'::jsonb,
-    "assignedJuriIds" JSONB DEFAULT '[]'::jsonb,
-    "icon" TEXT DEFAULT '',
-    "createdAt" TIMESTAMPTZ DEFAULT NOW()
-);
-
--- 4. TABEL: peserta (Daftar Peserta Perlombaan)
-CREATE TABLE IF NOT EXISTS public.peserta (
-    "id" TEXT PRIMARY KEY,
-    "nomorUrut" INTEGER NOT NULL,
-    "nomorDada" TEXT NOT NULL,
-    "nama" TEXT NOT NULL,
-    "asalInstansi" TEXT,
-    "mataLombaId" TEXT,
-    "kategori" TEXT DEFAULT '',
-    "kontak" TEXT DEFAULT '',
-    "fotoUrl" TEXT DEFAULT '',
-    "createdAt" TIMESTAMPTZ DEFAULT NOW()
-);
-
--- 5. TABEL: submissions (Lembar Nilai, Waktu Manual, Pelanggaran & Tanda Tangan Juri)
-CREATE TABLE IF NOT EXISTS public.submissions (
-    "id" TEXT PRIMARY KEY,
-    "mataLombaId" TEXT NOT NULL,
-    "pesertaId" TEXT NOT NULL,
-    "juriId" TEXT NOT NULL,
-    "juriNama" TEXT NOT NULL,
-    "waktuPengerjaanDetik" INTEGER DEFAULT 0,
-    "nilaiKriteria" JSONB DEFAULT '[]'::jsonb,
-    "pelanggaranList" JSONB DEFAULT '[]'::jsonb,
-    "totalPengurangan" NUMERIC DEFAULT 0,
-    "totalNilai" NUMERIC DEFAULT 0,
-    "catatanJuri" TEXT DEFAULT '',
-    "tandaTanganUrl" TEXT DEFAULT '',
-    "paktaIntegritasDisetujui" BOOLEAN DEFAULT true,
-    "status" TEXT DEFAULT 'pending',
-    "adminNotes" TEXT DEFAULT '',
-    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
-    "approvedAt" TIMESTAMPTZ,
-    "approvedBy" TEXT
-);
-
--- 6. TABEL: voting_categories (Kategori Voting Berbayar)
-CREATE TABLE IF NOT EXISTS public.voting_categories (
-    "id" TEXT PRIMARY KEY,
-    "nama" TEXT NOT NULL,
-    "deskripsi" TEXT DEFAULT '',
-    "hargaPerVote" NUMERIC DEFAULT 5000,
-    "mataLombaId" TEXT,
-    "isActive" BOOLEAN DEFAULT true,
-    "createdAt" TIMESTAMPTZ DEFAULT NOW()
-);
-
--- 7. TABEL: topup_requests (Pengajuan Topup Saldo Vote via QRIS DANA)
-CREATE TABLE IF NOT EXISTS public.topup_requests (
-    "id" TEXT PRIMARY KEY,
-    "voterId" TEXT NOT NULL,
-    "voterNama" TEXT NOT NULL,
-    "jumlahVote" INTEGER DEFAULT 1,
-    "hargaTotal" NUMERIC DEFAULT 5000,
-    "metode" TEXT DEFAULT 'DANA_QRIS',
-    "nomorDanaTujuan" TEXT DEFAULT '081314420312',
-    "buktiTransferUrl" TEXT DEFAULT '',
-    "pengirimNama" TEXT NOT NULL,
-    "pengirimNomorHp" TEXT DEFAULT '',
-    "status" TEXT DEFAULT 'pending',
-    "catatanAdmin" TEXT DEFAULT '',
-    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
-    "approvedAt" TIMESTAMPTZ
-);
-
--- 8. TABEL: vote_records (Rekam Jejak Transaksi Vote Masuk)
-CREATE TABLE IF NOT EXISTS public.vote_records (
-    "id" TEXT PRIMARY KEY,
-    "votingCategoryId" TEXT NOT NULL,
-    "voterId" TEXT NOT NULL,
-    "pesertaId" TEXT NOT NULL,
-    "jumlahVote" INTEGER DEFAULT 1,
-    "createdAt" TIMESTAMPTZ DEFAULT NOW()
-);
+CREATE INDEX IF NOT EXISTS idx_sirekap_entity_type ON public.sirekap ("entity_type");
+CREATE INDEX IF NOT EXISTS idx_sirekap_mata_lomba ON public.sirekap ("mataLombaId");
+CREATE INDEX IF NOT EXISTS idx_sirekap_peserta ON public.sirekap ("pesertaId");
+CREATE INDEX IF NOT EXISTS idx_sirekap_status ON public.sirekap ("status");
 
 -- ==============================================================================
--- ROW LEVEL SECURITY (RLS) & POLICY AKSES CRUD (ANON & AUTHENTICATED)
+-- 2. ROW LEVEL SECURITY (RLS) & POLICY AKSES PENUH (ANON / GUEST & AUTHENTICATED)
 -- ==============================================================================
-ALTER TABLE public.event_config ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.mata_lomba ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.peserta ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.submissions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.voting_categories ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.topup_requests ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.vote_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sirekap ENABLE ROW LEVEL SECURITY;
 
-DO $$
-DECLARE
-    tbl text;
-BEGIN
-    FOR tbl IN
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = 'public'
-          AND table_name IN ('event_config', 'users', 'mata_lomba', 'peserta', 'submissions', 'voting_categories', 'topup_requests', 'vote_records')
-    LOOP
-        EXECUTE format('DROP POLICY IF EXISTS "Allow anon full access" ON public.%I;', tbl);
-        EXECUTE format('CREATE POLICY "Allow anon full access" ON public.%I FOR ALL TO anon USING (true) WITH CHECK (true);', tbl);
+DROP POLICY IF EXISTS "Allow anon full access sirekap" ON public.sirekap;
+CREATE POLICY "Allow anon full access sirekap"
+ON public.sirekap
+FOR ALL
+TO anon
+USING (true)
+WITH CHECK (true);
 
-        EXECUTE format('DROP POLICY IF EXISTS "Allow authenticated full access" ON public.%I;', tbl);
-        EXECUTE format('CREATE POLICY "Allow authenticated full access" ON public.%I FOR ALL TO authenticated USING (true) WITH CHECK (true);', tbl);
-    END LOOP;
-END $$;
+DROP POLICY IF EXISTS "Allow authenticated full access sirekap" ON public.sirekap;
+CREATE POLICY "Allow authenticated full access sirekap"
+ON public.sirekap
+FOR ALL
+TO authenticated
+USING (true)
+WITH CHECK (true);
 
 -- ==============================================================================
--- STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK
+-- 3. HAK AKSES SCHEMA PUBLIC (MEMASTIKAN CRUD & REALTIME BERJALAN LANCAR)
+-- ==============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.sirekap TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+
+-- ==============================================================================
+-- 4. STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK
 -- ==============================================================================
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
@@ -480,50 +350,18 @@ ON storage.objects FOR DELETE
 TO anon, authenticated
 USING (bucket_id = 'S-IMPEL DIGITAL');
 
--- ==============================================================================
--- HAK AKSES PENUH SCHEMA PUBLIC & STORAGE (MINIMALISIR PEMBATASAN AKSES)
--- ==============================================================================
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
-GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
-
 GRANT USAGE ON SCHEMA storage TO anon, authenticated;
 GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
 GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
 
 -- ==============================================================================
--- REPLICA IDENTITY FULL & SUPABASE REALTIME REPLICATION
+-- 5. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL sirekap
 -- ==============================================================================
-ALTER TABLE public.event_config REPLICA IDENTITY FULL;
-ALTER TABLE public.users REPLICA IDENTITY FULL;
-ALTER TABLE public.mata_lomba REPLICA IDENTITY FULL;
-ALTER TABLE public.peserta REPLICA IDENTITY FULL;
-ALTER TABLE public.submissions REPLICA IDENTITY FULL;
-ALTER TABLE public.voting_categories REPLICA IDENTITY FULL;
-ALTER TABLE public.topup_requests REPLICA IDENTITY FULL;
-ALTER TABLE public.vote_records REPLICA IDENTITY FULL;
+ALTER TABLE public.sirekap REPLICA IDENTITY FULL;
 
 DO $$
-DECLARE
-    rt_tbl text;
 BEGIN
-    FOR rt_tbl IN
-        SELECT unnest(ARRAY[
-            'event_config',
-            'users',
-            'mata_lomba',
-            'peserta',
-            'submissions',
-            'voting_categories',
-            'topup_requests',
-            'vote_records'
-        ])
-    LOOP
-        BEGIN
-            EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I;', rt_tbl);
-        EXCEPTION
-            WHEN duplicate_object THEN NULL;
-        END;
-    END LOOP;
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.sirekap;
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
 END $$;`;

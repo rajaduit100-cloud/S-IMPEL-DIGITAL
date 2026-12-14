@@ -11,10 +11,20 @@ import {
   VoteRecord,
   VotingCategory
 } from '../types';
-import { supabase, broadcastRealtimeChange, subscribeToRealtimeChanges } from './supabase';
+import { supabase, SUPABASE_TABLE_NAME, broadcastRealtimeChange, subscribeToRealtimeChanges } from './supabase';
 
 export const DEFAULT_PAKET_LOMBA = 'Paket Utama';
 const PAKET_ICON_PREFIX = 'paket::';
+
+type SirekapEntityType =
+  | 'event_config'
+  | 'users'
+  | 'mata_lomba'
+  | 'peserta'
+  | 'submissions'
+  | 'voting_categories'
+  | 'topup_requests'
+  | 'vote_records';
 
 function extractPaketLomba(ml: Partial<MataLomba>): string {
   if (ml.paketLomba && ml.paketLomba.trim()) {
@@ -32,6 +42,7 @@ function normalizeMataLombaItem(ml: MataLomba): MataLomba {
   return {
     ...ml,
     paketLomba: paket,
+    icon: `${PAKET_ICON_PREFIX}${paket}`,
   };
 }
 
@@ -53,6 +64,7 @@ function serializeMataLombaForSupabase(ml: MataLomba): Record<string, any> {
     durasiTargetDetik: typeof ml.durasiTargetDetik === 'number' ? ml.durasiTargetDetik : 420,
     kriteriaList: Array.isArray(ml.kriteriaList) ? ml.kriteriaList : [],
     assignedJuriIds: Array.isArray(ml.assignedJuriIds) ? ml.assignedJuriIds : [],
+    paketLomba: paket,
     icon: `${PAKET_ICON_PREFIX}${paket}`,
   };
 }
@@ -152,7 +164,6 @@ function sanitizeVoteRecordForSupabase(v: VoteRecord): Record<string, any> {
 
 function sanitizeEventConfigForSupabase(cfg: EventConfig): Record<string, any> {
   return {
-    id: 'default_config',
     judulKegiatan: cfg.judulKegiatan ?? '',
     subJudul: cfg.subJudul ?? '',
     deskripsi: cfg.deskripsi ?? '',
@@ -175,8 +186,73 @@ function sanitizeEventConfigForSupabase(cfg: EventConfig): Record<string, any> {
     votingClosed: Boolean(cfg.votingClosed),
     danaTransferDisabled: Boolean(cfg.danaTransferDisabled),
     autoApproveWebhookEnabled: Boolean(cfg.autoApproveWebhookEnabled),
-    updatedAt: new Date().toISOString(),
   };
+}
+
+function toSirekapRow(entityType: SirekapEntityType, rawItem: any): Record<string, any> {
+  const now = new Date().toISOString();
+  let cleanData: Record<string, any>;
+
+  if (entityType === 'event_config') {
+    cleanData = sanitizeEventConfigForSupabase(rawItem);
+  } else if (entityType === 'users') {
+    cleanData = sanitizeUserForSupabase(rawItem);
+  } else if (entityType === 'mata_lomba') {
+    cleanData = serializeMataLombaForSupabase(rawItem);
+  } else if (entityType === 'peserta') {
+    cleanData = sanitizePesertaForSupabase(rawItem);
+  } else if (entityType === 'submissions') {
+    cleanData = sanitizeSubmissionForSupabase(rawItem);
+  } else if (entityType === 'voting_categories') {
+    cleanData = sanitizeVotingCategoryForSupabase(rawItem);
+  } else if (entityType === 'topup_requests') {
+    cleanData = sanitizeTopupRequestForSupabase(rawItem);
+  } else {
+    cleanData = sanitizeVoteRecordForSupabase(rawItem);
+  }
+
+  const rowId = entityType === 'event_config' ? 'default_config' : String(cleanData.id || rawItem?.id || '');
+
+  return {
+    id: rowId,
+    entity_type: entityType,
+    data: cleanData,
+    nama: String(cleanData.nama || cleanData.name || cleanData.judulKegiatan || cleanData.voterNama || cleanData.juriNama || ''),
+    kode: String(cleanData.kode || cleanData.nomorDada || ''),
+    kategori: String(cleanData.kategori || ''),
+    role: String(cleanData.role || ''),
+    username: String(cleanData.username || ''),
+    mataLombaId: String(cleanData.mataLombaId || ''),
+    pesertaId: String(cleanData.pesertaId || ''),
+    juriId: String(cleanData.juriId || ''),
+    voterId: String(cleanData.voterId || ''),
+    votingCategoryId: String(cleanData.votingCategoryId || ''),
+    totalNilai: typeof cleanData.totalNilai === 'number' ? cleanData.totalNilai : 0,
+    jumlahVote: typeof cleanData.jumlahVote === 'number' ? cleanData.jumlahVote : 0,
+    status: String(cleanData.status || ''),
+    createdAt: cleanData.createdAt || now,
+    updatedAt: now,
+  };
+}
+
+function fromSirekapRow(row: any): any {
+  if (!row || typeof row !== 'object') return null;
+  if (row.data && typeof row.data === 'object' && Object.keys(row.data).length > 0) {
+    if (row.entity_type === 'event_config') {
+      return normalizeEventConfig(row.data);
+    }
+    const base = row.data.id ? row.data : { ...row.data, id: row.id };
+    return row.entity_type === 'mata_lomba' ? normalizeMataLombaItem(base) : base;
+  }
+  const {
+    entity_type: _omitEntityType,
+    data: _omitData,
+    updatedAt: _omitUpdatedAt,
+    ...rest
+  } = row;
+  if (row.entity_type === 'event_config') return normalizeEventConfig(rest);
+  if (row.entity_type === 'mata_lomba') return normalizeMataLombaItem(rest as MataLomba);
+  return rest;
 }
 
 const STORAGE_KEYS = {
@@ -737,30 +813,45 @@ const normalizeEventConfig = (raw: any): EventConfig => {
   return { ...DEFAULT_EVENT_CONFIG, ...rest };
 };
 
-// Helper: Terapkan payload data terbaru langsung ke cache lokal agar pembacaan instan
-const applyRemoteData = (type: string, data: any) => {
-  if (data === undefined || data === null) return;
+const setCacheIfChanged = (storageKey: string, value: any): boolean => {
+  try {
+    const nextSerialized = JSON.stringify(value);
+    const prevSerialized = localStorage.getItem(storageKey);
+    if (prevSerialized === nextSerialized) {
+      return false;
+    }
+    localStorage.setItem(storageKey, nextSerialized);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Helper: Terapkan payload data terbaru langsung ke cache lokal (hanya jika benar-benar berubah untuk cegah loop render)
+const applyRemoteData = (type: string, data: any): boolean => {
+  if (data === undefined || data === null) return false;
   try {
     if (type === 'submissions') {
-      localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(data));
+      return setCacheIfChanged(STORAGE_KEYS.SUBMISSIONS, data);
     } else if (type === 'peserta') {
-      localStorage.setItem(STORAGE_KEYS.PESERTA, JSON.stringify(data));
+      return setCacheIfChanged(STORAGE_KEYS.PESERTA, data);
     } else if (type === 'matalomba' || type === 'mata_lomba') {
-      localStorage.setItem(STORAGE_KEYS.MATA_LOMBA, JSON.stringify(normalizeMataLombaList(data)));
+      return setCacheIfChanged(STORAGE_KEYS.MATA_LOMBA, normalizeMataLombaList(data));
     } else if (type === 'users') {
-      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(data));
+      return setCacheIfChanged(STORAGE_KEYS.USERS, data);
     } else if (type === 'voting_categories') {
-      localStorage.setItem(STORAGE_KEYS.VOTING_CATEGORIES, JSON.stringify(data));
+      return setCacheIfChanged(STORAGE_KEYS.VOTING_CATEGORIES, data);
     } else if (type === 'topup_requests') {
-      localStorage.setItem(STORAGE_KEYS.TOPUP_REQUESTS, JSON.stringify(data));
+      return setCacheIfChanged(STORAGE_KEYS.TOPUP_REQUESTS, data);
     } else if (type === 'vote_records') {
-      localStorage.setItem(STORAGE_KEYS.VOTE_RECORDS, JSON.stringify(data));
+      return setCacheIfChanged(STORAGE_KEYS.VOTE_RECORDS, data);
     } else if (type === 'event_config') {
-      localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(normalizeEventConfig(data)));
+      return setCacheIfChanged(STORAGE_KEYS.EVENT_CONFIG, normalizeEventConfig(data));
     }
   } catch (err) {
     console.warn('Error applying remote data:', err);
   }
+  return false;
 };
 
 let realtimeInitialized = false;
@@ -773,7 +864,11 @@ function scheduleTableSync(table: string) {
   if (existingTimer) clearTimeout(existingTimer);
   const timer = setTimeout(() => {
     cdcSyncTimers.delete(normalizedTable);
-    StorageService.syncTableFromSupabase(normalizedTable).catch(() => {});
+    if (normalizedTable === SUPABASE_TABLE_NAME) {
+      StorageService.syncFromSupabase().catch(() => {});
+    } else {
+      StorageService.syncTableFromSupabase(normalizedTable).catch(() => {});
+    }
   }, 150);
   cdcSyncTimers.set(normalizedTable, timer);
 }
@@ -793,8 +888,10 @@ function ensureRealtimeSubscribed() {
   if (broadcastChannel) {
     broadcastChannel.addEventListener('message', (event: MessageEvent) => {
       if (event.data?.type) {
-        applyRemoteData(event.data.type, event.data.data);
-        notifyLocalSubscribers(event.data.type, event.data);
+        const changed = applyRemoteData(event.data.type, event.data.data);
+        if (changed || event.data.data === undefined) {
+          notifyLocalSubscribers(event.data.type, event.data);
+        }
       }
     });
   }
@@ -816,26 +913,35 @@ function ensureRealtimeSubscribed() {
     }
   });
 
-  // Berlangganan Live Real-Time dari Supabase (Cross-Device & Cross-Network)
+  // Berlangganan Live Real-Time dari Supabase (Cross-Device, Multi-User & Multi-Guest)
   subscribeToRealtimeChanges((type, payload) => {
-    // 0. Jika koneksi WebSocket Realtime baru tersambung kembali setelah terputus, lakukan catch-up sync penuh
+    // 0. Jika koneksi WebSocket Realtime tersambung kembali setelah terputus, lakukan catch-up sync penuh
     if (type === 'realtime_reconnected') {
       scheduleReconnectSync();
       return;
     }
 
-    // 1. Jika event dari Realtime Broadcast
-    if (payload?.data !== undefined) {
-      applyRemoteData(type, payload.data);
-      notifyLocalSubscribers(type, payload.data);
-    } else if (payload?.compact && type && !type.startsWith('postgres_')) {
-      scheduleTableSync(type);
+    // 1. Jika event berasal dari Postgres CDC (INSERT / UPDATE / DELETE) pada tabel 'sirekap'
+    if (type.startsWith('postgres_') && payload?.table) {
+      const handled = StorageService.applyCdcPayload(payload);
+      if (!handled) {
+        scheduleTableSync(payload.table);
+      }
+      return;
     }
 
-    // 2. Jika event dari Supabase Postgres CDC (INSERT / UPDATE / DELETE)
-    if (type.startsWith('postgres_') && payload?.table) {
-      StorageService.applyCdcPayload(payload);
-      scheduleTableSync(payload.table);
+    // 2. Jika event berasal dari Realtime Broadcast
+    if (payload?.data !== undefined) {
+      const changed = applyRemoteData(type, payload.data);
+      if (changed) {
+        notifyLocalSubscribers(type, payload.data);
+      }
+      return;
+    }
+
+    if (payload?.compact && type) {
+      scheduleTableSync(type);
+      return;
     }
 
     notifyLocalSubscribers(type, payload);
@@ -866,7 +972,7 @@ export const StorageService = {
     broadcastRealtimeChange(type, data).catch(() => {});
   },
 
-  // Pastikan write ke Supabase benar-benar commit terlebih dahulu sebelum sinyal broadcast dikirim ke perangkat lain
+  // Pastikan write ke tabel 'sirekap' benar-benar commit terlebih dahulu sebelum sinyal broadcast dikirim ke perangkat lain
   // (UI lokal tetap instan 0ms lewat notifyLocal, dan perangkat lain selalu menerima data terbaru yang sudah tersimpan)
   commitAndBroadcast(
     type: string,
@@ -878,23 +984,24 @@ export const StorageService = {
       .then(() => dbOperation())
       .then((res: any) => {
         if (res?.error) {
-          console.warn(`[Supabase Sync "${type}"] Write error:`, res.error.message || res.error);
+          console.warn(`[Supabase "${SUPABASE_TABLE_NAME}" Sync "${type}"] Write error:`, res.error.message || res.error);
         }
       })
       .catch((err) => {
-        console.warn(`[Supabase Sync "${type}"] Write exception:`, err);
+        console.warn(`[Supabase "${SUPABASE_TABLE_NAME}" Sync "${type}"] Write exception:`, err);
       })
       .finally(() => {
         broadcastRealtimeChange(type, broadcastData).catch(() => {});
       });
   },
 
-  // Menerima pembaruan CDC langsung (detik itu juga) dari Supabase Postgres Changes
-  applyCdcPayload(payload: any) {
-    if (!payload || !payload.table) return;
-    const { table, eventType, new: newRecord, old: oldRecord } = payload;
+  // Menerima pembaruan CDC langsung (INSERT / UPDATE / DELETE) dari tabel 'sirekap'
+  // Menggabungkan/memfilter state berdasarkan ID unik baris data agar bebas infinite loop
+  applyCdcPayload(payload: any): boolean {
+    if (!payload) return false;
+    const { eventType, new: newRecord, old: oldRecord } = payload;
 
-    const tableKeyMap: Record<string, string> = {
+    const entityKeyMap: Record<string, string> = {
       submissions: STORAGE_KEYS.SUBMISSIONS,
       peserta: STORAGE_KEYS.PESERTA,
       mata_lomba: STORAGE_KEYS.MATA_LOMBA,
@@ -904,53 +1011,91 @@ export const StorageService = {
       vote_records: STORAGE_KEYS.VOTE_RECORDS,
     };
 
-    if (table === 'event_config') {
-      if (newRecord) {
-        const mergedConfig = normalizeEventConfig(newRecord);
-        localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(mergedConfig));
-        notifyLocalSubscribers('event_config', mergedConfig);
-      }
-      return;
+    const targetId = oldRecord?.id || newRecord?.id;
+    const entityType: string | undefined = newRecord?.entity_type || oldRecord?.entity_type;
+
+    // Fallback khusus DELETE apabila entity_type belum tersedia di oldRecord
+    if (eventType === 'DELETE' && !entityType && targetId) {
+      let removedAny = false;
+      Object.entries(entityKeyMap).forEach(([entKey, storageKey]) => {
+        try {
+          const raw = localStorage.getItem(storageKey);
+          if (!raw) return;
+          const list: any[] = JSON.parse(raw);
+          const filtered = list.filter((item: any) => item.id !== targetId);
+          if (filtered.length !== list.length) {
+            localStorage.setItem(storageKey, JSON.stringify(filtered));
+            notifyLocalSubscribers(entKey, filtered);
+            removedAny = true;
+          }
+        } catch {}
+      });
+      return removedAny;
     }
 
-    const storageKey = tableKeyMap[table];
-    if (!storageKey) return;
+    if (!entityType) return false;
+
+    if (entityType === 'event_config') {
+      if (newRecord) {
+        const mergedConfig = fromSirekapRow(newRecord);
+        if (setCacheIfChanged(STORAGE_KEYS.EVENT_CONFIG, mergedConfig)) {
+          notifyLocalSubscribers('event_config', mergedConfig);
+        }
+      }
+      return true;
+    }
+
+    const storageKey = entityKeyMap[entityType];
+    if (!storageKey) return false;
 
     try {
       const raw = localStorage.getItem(storageKey);
       let list: any[] = raw ? JSON.parse(raw) : [];
+      const itemData = newRecord ? fromSirekapRow(newRecord) : null;
+      let hasChanged = false;
 
-      const normalizedNew = table === 'mata_lomba' && newRecord ? normalizeMataLombaItem(newRecord) : newRecord;
-
-      if (eventType === 'INSERT') {
-        const idx = list.findIndex((item: any) => item.id === normalizedNew?.id);
+      if (eventType === 'INSERT' && itemData) {
+        const idx = list.findIndex((item: any) => item.id === itemData.id);
         if (idx >= 0) {
-          list[idx] = normalizedNew;
-        } else if (normalizedNew) {
-          list.unshift(normalizedNew);
+          if (JSON.stringify(list[idx]) !== JSON.stringify(itemData)) {
+            list[idx] = itemData;
+            hasChanged = true;
+          }
+        } else {
+          list.unshift(itemData);
+          hasChanged = true;
         }
-      } else if (eventType === 'UPDATE') {
-        const idx = list.findIndex((item: any) => item.id === normalizedNew?.id);
+      } else if (eventType === 'UPDATE' && itemData) {
+        const idx = list.findIndex((item: any) => item.id === itemData.id);
         if (idx >= 0) {
-          list[idx] = normalizedNew;
-        } else if (normalizedNew) {
-          list.push(normalizedNew);
+          if (JSON.stringify(list[idx]) !== JSON.stringify(itemData)) {
+            list[idx] = itemData;
+            hasChanged = true;
+          }
+        } else {
+          list.push(itemData);
+          hasChanged = true;
         }
-      } else if (eventType === 'DELETE') {
-        const targetId = oldRecord?.id || newRecord?.id;
-        if (targetId) {
-          list = list.filter((item: any) => item.id !== targetId);
+      } else if (eventType === 'DELETE' && targetId) {
+        const filtered = list.filter((item: any) => item.id !== targetId);
+        if (filtered.length !== list.length) {
+          list = filtered;
+          hasChanged = true;
         }
       }
 
-      if (table === 'mata_lomba') {
+      if (!hasChanged) return true;
+
+      if (entityType === 'mata_lomba') {
         list = normalizeMataLombaList(list);
       }
 
       localStorage.setItem(storageKey, JSON.stringify(list));
-      notifyLocalSubscribers(table, list);
+      notifyLocalSubscribers(entityType, list);
+      return true;
     } catch (err) {
-      console.warn('[Storage] Error applying CDC payload:', err);
+      console.warn('[Storage] Error applying sirekap CDC payload:', err);
+      return false;
     }
   },
 
@@ -963,176 +1108,147 @@ export const StorageService = {
     };
   },
 
-  // Sinkronisasi otomatis data Cloud Supabase ke state aplikasi saat pertama kali dimuat
+  // Sinkronisasi otomatis seluruh data dari tabel tunggal 'sirekap' ke state aplikasi
   async syncFromSupabase() {
     try {
-      const [
-        subsRes,
-        pesRes,
-        mlRes,
-        ecRes,
-        vrRes,
-        trRes,
-        vcRes,
-        usrsRes
-      ] = await Promise.all([
-        supabase.from('submissions').select('*'),
-        supabase.from('peserta').select('*'),
-        supabase.from('mata_lomba').select('*'),
-        supabase.from('event_config').select('*').limit(1),
-        supabase.from('vote_records').select('*'),
-        supabase.from('topup_requests').select('*'),
-        supabase.from('voting_categories').select('*'),
-        supabase.from('users').select('*')
-      ]);
+      const { data: rows, error } = await supabase
+        .from(SUPABASE_TABLE_NAME)
+        .select('*');
 
-      const anyReadError =
-        subsRes.error ||
-        pesRes.error ||
-        mlRes.error ||
-        ecRes.error ||
-        vrRes.error ||
-        trRes.error ||
-        vcRes.error ||
-        usrsRes.error;
-
-      if (anyReadError) {
-        console.warn('[Supabase Auto-Sync] Sebagian query gagal (pastikan skema SQL sudah dijalankan):', anyReadError.message);
+      if (error) {
+        console.warn(`[Supabase Auto-Sync "${SUPABASE_TABLE_NAME}"] Gagal membaca tabel:`, error.message);
+        return;
       }
 
-      const subs = subsRes.data;
-      const pes = pesRes.data;
-      const ml = mlRes.data;
-      const ec = ecRes.data;
-      const vr = vrRes.data;
-      const tr = trRes.data;
-      const vc = vcRes.data;
-      const usrs = usrsRes.data;
+      const allRows = Array.isArray(rows) ? rows : [];
+      const byType: Record<SirekapEntityType, any[]> = {
+        event_config: [],
+        users: [],
+        mata_lomba: [],
+        peserta: [],
+        submissions: [],
+        voting_categories: [],
+        topup_requests: [],
+        vote_records: [],
+      };
+
+      allRows.forEach((row: any) => {
+        const et = row?.entity_type as SirekapEntityType;
+        if (et && et in byType) {
+          const extracted = fromSirekapRow(row);
+          if (extracted) byType[et].push(extracted);
+        }
+      });
 
       const hasCloudInitialized =
-        (Array.isArray(ec) && ec.length > 0) ||
+        byType.event_config.length > 0 ||
+        allRows.length > 0 ||
         localStorage.getItem(STORAGE_KEYS.INITIALIZED) === 'true';
 
-      // 1. Sinkronkan dari Cloud ke Local (termasuk array kosong jika sudah pernah diinisialisasi / di-clear)
-      if (Array.isArray(subs) && (subs.length > 0 || hasCloudInitialized)) {
-        localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(subs));
+      let anyChanged = false;
+
+      // 1. Sinkronkan dari Cloud ('sirekap') ke Local hanya jika ada perubahan (mencegah render berulang)
+      if (byType.submissions.length > 0 || hasCloudInitialized) {
+        if (setCacheIfChanged(STORAGE_KEYS.SUBMISSIONS, byType.submissions)) anyChanged = true;
       }
-      if (Array.isArray(pes) && (pes.length > 0 || hasCloudInitialized)) {
-        localStorage.setItem(STORAGE_KEYS.PESERTA, JSON.stringify(pes));
+      if (byType.peserta.length > 0 || hasCloudInitialized) {
+        if (setCacheIfChanged(STORAGE_KEYS.PESERTA, byType.peserta)) anyChanged = true;
       }
-      if (Array.isArray(ml) && (ml.length > 0 || hasCloudInitialized)) {
-        localStorage.setItem(STORAGE_KEYS.MATA_LOMBA, JSON.stringify(normalizeMataLombaList(ml)));
+      if (byType.mata_lomba.length > 0 || hasCloudInitialized) {
+        if (setCacheIfChanged(STORAGE_KEYS.MATA_LOMBA, normalizeMataLombaList(byType.mata_lomba))) anyChanged = true;
       }
-      if (Array.isArray(ec) && ec.length > 0) {
-        localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(normalizeEventConfig(ec[0])));
+      if (byType.event_config.length > 0) {
+        if (setCacheIfChanged(STORAGE_KEYS.EVENT_CONFIG, normalizeEventConfig(byType.event_config[0]))) anyChanged = true;
       }
-      if (Array.isArray(vr) && (vr.length > 0 || hasCloudInitialized)) {
-        localStorage.setItem(STORAGE_KEYS.VOTE_RECORDS, JSON.stringify(vr));
+      if (byType.vote_records.length > 0 || hasCloudInitialized) {
+        if (setCacheIfChanged(STORAGE_KEYS.VOTE_RECORDS, byType.vote_records)) anyChanged = true;
       }
-      if (Array.isArray(tr) && (tr.length > 0 || hasCloudInitialized)) {
-        localStorage.setItem(STORAGE_KEYS.TOPUP_REQUESTS, JSON.stringify(tr));
+      if (byType.topup_requests.length > 0 || hasCloudInitialized) {
+        if (setCacheIfChanged(STORAGE_KEYS.TOPUP_REQUESTS, byType.topup_requests)) anyChanged = true;
       }
-      if (Array.isArray(vc) && (vc.length > 0 || hasCloudInitialized)) {
-        localStorage.setItem(STORAGE_KEYS.VOTING_CATEGORIES, JSON.stringify(vc));
+      if (byType.voting_categories.length > 0 || hasCloudInitialized) {
+        if (setCacheIfChanged(STORAGE_KEYS.VOTING_CATEGORIES, byType.voting_categories)) anyChanged = true;
       }
-      if (Array.isArray(usrs) && usrs.length > 0) {
-        localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(usrs));
-      } else if (hasCloudInitialized && Array.isArray(usrs) && usrs.length === 0) {
-        // Jika tabel users kosong setelah inisialisasi, pastikan minimal Super Admin tetap tersedia
+
+      if (byType.users.length > 0) {
+        if (setCacheIfChanged(STORAGE_KEYS.USERS, byType.users)) anyChanged = true;
+      } else if (hasCloudInitialized) {
         const superAdminOnly = [DEFAULT_USERS[0]];
-        localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(superAdminOnly));
+        if (setCacheIfChanged(STORAGE_KEYS.USERS, superAdminOnly)) anyChanged = true;
         await Promise.resolve(
-          supabase.from('users').upsert(superAdminOnly.map(sanitizeUserForSupabase), { onConflict: 'id' })
+          supabase.from(SUPABASE_TABLE_NAME).upsert([toSirekapRow('users', DEFAULT_USERS[0])], { onConflict: 'id' })
         ).catch(() => {});
       }
 
-      // 2. Hanya lakukan inisialisasi awal ke Supabase bila aplikasi benar-benar baru (belum pernah diinisialisasi)
-      const seedPromises: Promise<any>[] = [];
-      if (!hasCloudInitialized && !anyReadError) {
-        if (!ec || ec.length === 0) {
-          seedPromises.push(Promise.resolve(supabase.from('event_config').upsert([sanitizeEventConfigForSupabase(DEFAULT_EVENT_CONFIG)], { onConflict: 'id' })));
-        }
-        if (!usrs || usrs.length === 0) {
-          seedPromises.push(Promise.resolve(supabase.from('users').upsert(DEFAULT_USERS.map(sanitizeUserForSupabase), { onConflict: 'id' })));
-        }
-        if (!ml || ml.length === 0) {
-          seedPromises.push(Promise.resolve(supabase.from('mata_lomba').upsert(DEFAULT_MATA_LOMBA.map(serializeMataLombaForSupabase), { onConflict: 'id' })));
-        }
-        if (!pes || pes.length === 0) {
-          seedPromises.push(Promise.resolve(supabase.from('peserta').upsert(DEFAULT_PESERTA.map(sanitizePesertaForSupabase), { onConflict: 'id' })));
-        }
-        if (!vc || vc.length === 0) {
-          seedPromises.push(Promise.resolve(supabase.from('voting_categories').upsert(DEFAULT_VOTING_CATEGORIES.map(sanitizeVotingCategoryForSupabase), { onConflict: 'id' })));
-        }
+      // 2. Inisialisasi awal ke tabel 'sirekap' hanya apabila tabel masih benar-benar kosong
+      if (!hasCloudInitialized) {
+        const initialRows: Record<string, any>[] = [
+          toSirekapRow('event_config', DEFAULT_EVENT_CONFIG),
+          ...DEFAULT_USERS.map((u) => toSirekapRow('users', u)),
+          ...DEFAULT_MATA_LOMBA.map((ml) => toSirekapRow('mata_lomba', ml)),
+          ...DEFAULT_PESERTA.map((p) => toSirekapRow('peserta', p)),
+          ...DEFAULT_VOTING_CATEGORIES.map((vc) => toSirekapRow('voting_categories', vc)),
+        ];
+        await Promise.resolve(
+          supabase.from(SUPABASE_TABLE_NAME).upsert(initialRows, { onConflict: 'id' })
+        ).catch(() => {});
       }
 
-      if (seedPromises.length > 0) {
-        await Promise.all(seedPromises).catch(() => {});
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+      if (anyChanged || !hasCloudInitialized) {
+        notifyLocalSubscribers('cloud_synced');
       }
-
-      if (!anyReadError) {
-        localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-      }
-      notifyLocalSubscribers('cloud_synced');
     } catch (err) {
       console.warn('[Supabase Auto-Sync] Graceful fallback to local cache:', err);
     }
   },
 
-  // Sinkronisasi satu tabel saat menerima sinyal Postgres CDC / compact broadcast
+  // Sinkronisasi satu tipe entitas dari tabel 'sirekap' saat menerima sinyal compact broadcast
   async syncTableFromSupabase(cdcType: string) {
     try {
-      const cleanTable = cdcType.replace(/^postgres_/, '').replace(/_(INSERT|UPDATE|DELETE)$/, '');
-      if (cleanTable === 'submissions') {
-        const { data } = await supabase.from('submissions').select('*');
-        if (data) {
-          localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(data));
-          notifyLocalSubscribers('submissions', data);
+      const rawType = cdcType.replace(/^postgres_/, '').replace(/_(INSERT|UPDATE|DELETE)$/, '');
+      const cleanType = rawType === 'matalomba' ? 'mata_lomba' : rawType;
+
+      if (cleanType === SUPABASE_TABLE_NAME) {
+        await this.syncFromSupabase();
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from(SUPABASE_TABLE_NAME)
+        .select('*')
+        .eq('entity_type', cleanType);
+
+      if (error || !Array.isArray(data)) return;
+
+      const items = data.map(fromSirekapRow).filter(Boolean);
+
+      if (cleanType === 'event_config') {
+        if (items[0]) {
+          const normalized = normalizeEventConfig(items[0]);
+          if (setCacheIfChanged(STORAGE_KEYS.EVENT_CONFIG, normalized)) {
+            notifyLocalSubscribers('event_config', normalized);
+          }
         }
-      } else if (cleanTable === 'peserta') {
-        const { data } = await supabase.from('peserta').select('*');
-        if (data) {
-          localStorage.setItem(STORAGE_KEYS.PESERTA, JSON.stringify(data));
-          notifyLocalSubscribers('peserta', data);
-        }
-      } else if (cleanTable === 'mata_lomba' || cleanTable === 'matalomba') {
-        const { data } = await supabase.from('mata_lomba').select('*');
-        if (data) {
-          const normalized = normalizeMataLombaList(data);
-          localStorage.setItem(STORAGE_KEYS.MATA_LOMBA, JSON.stringify(normalized));
-          notifyLocalSubscribers('mata_lomba', normalized);
-        }
-      } else if (cleanTable === 'event_config') {
-        const { data } = await supabase.from('event_config').select('*').limit(1);
-        if (data && data[0]) {
-          const normalized = normalizeEventConfig(data[0]);
-          localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, JSON.stringify(normalized));
-          notifyLocalSubscribers('event_config', normalized);
-        }
-      } else if (cleanTable === 'vote_records') {
-        const { data } = await supabase.from('vote_records').select('*');
-        if (data) {
-          localStorage.setItem(STORAGE_KEYS.VOTE_RECORDS, JSON.stringify(data));
-          notifyLocalSubscribers('vote_records', data);
-        }
-      } else if (cleanTable === 'topup_requests') {
-        const { data } = await supabase.from('topup_requests').select('*');
-        if (data) {
-          localStorage.setItem(STORAGE_KEYS.TOPUP_REQUESTS, JSON.stringify(data));
-          notifyLocalSubscribers('topup_requests', data);
-        }
-      } else if (cleanTable === 'voting_categories') {
-        const { data } = await supabase.from('voting_categories').select('*');
-        if (data) {
-          localStorage.setItem(STORAGE_KEYS.VOTING_CATEGORIES, JSON.stringify(data));
-          notifyLocalSubscribers('voting_categories', data);
-        }
-      } else if (cleanTable === 'users') {
-        const { data } = await supabase.from('users').select('*');
-        if (data) {
-          localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(data));
-          notifyLocalSubscribers('users', data);
-        }
+        return;
+      }
+
+      const keyMap: Record<string, string> = {
+        submissions: STORAGE_KEYS.SUBMISSIONS,
+        peserta: STORAGE_KEYS.PESERTA,
+        mata_lomba: STORAGE_KEYS.MATA_LOMBA,
+        vote_records: STORAGE_KEYS.VOTE_RECORDS,
+        topup_requests: STORAGE_KEYS.TOPUP_REQUESTS,
+        voting_categories: STORAGE_KEYS.VOTING_CATEGORIES,
+        users: STORAGE_KEYS.USERS,
+      };
+
+      const targetKey = keyMap[cleanType];
+      if (!targetKey) return;
+
+      const finalList = cleanType === 'mata_lomba' ? normalizeMataLombaList(items) : items;
+      if (setCacheIfChanged(targetKey, finalList)) {
+        notifyLocalSubscribers(cleanType, finalList);
       }
     } catch {}
   },
@@ -1156,7 +1272,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (users.length > 0) {
       this.commitAndBroadcast('users', users, () =>
-        supabase.from('users').upsert(users.map(sanitizeUserForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(users.map(u => toSirekapRow('users', u)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('users', users);
@@ -1192,7 +1308,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('users', users, () =>
-      supabase.from('users').delete().eq('id', userId)
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'users').eq('id', userId)
     );
   },
 
@@ -1205,13 +1321,16 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(superAdmins));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('users', superAdmins, () =>
-      Promise.resolve(supabase.from('users').delete().neq('role', 'super_admin'))
-        .then(() => supabase.from('users').upsert(superAdmins.map(sanitizeUserForSupabase), { onConflict: 'id' }))
+      Promise.resolve(
+        supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'users').neq('role', 'super_admin')
+      ).then(() =>
+        supabase.from(SUPABASE_TABLE_NAME).upsert(superAdmins.map(u => toSirekapRow('users', u)), { onConflict: 'id' })
+      )
     );
     return superAdmins;
   },
 
-  // AUTH SESSION (Selalu sinkron dengan perubahan terbaru dari tabel users di perangkat lain)
+  // AUTH SESSION (Selalu sinkron dengan perubahan terbaru dari data users di perangkat lain)
   getCurrentUser(): User | null {
     const raw = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
     if (!raw) return null;
@@ -1268,7 +1387,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (normalized.length > 0) {
       this.commitAndBroadcast('matalomba', normalized, () =>
-        supabase.from('mata_lomba').upsert(normalized.map(serializeMataLombaForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(normalized.map(ml => toSirekapRow('mata_lomba', ml)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('matalomba', normalized);
@@ -1279,7 +1398,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.MATA_LOMBA, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('matalomba', [], () =>
-      supabase.from('mata_lomba').delete().neq('id', '___all___')
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'mata_lomba')
     );
   },
 
@@ -1302,7 +1421,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (list.length > 0) {
       this.commitAndBroadcast('peserta', list, () =>
-        supabase.from('peserta').upsert(list.map(sanitizePesertaForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(list.map(p => toSirekapRow('peserta', p)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('peserta', list);
@@ -1313,7 +1432,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.PESERTA, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('peserta', [], () =>
-      supabase.from('peserta').delete().neq('id', '___all___')
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'peserta')
     );
   },
 
@@ -1336,7 +1455,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (list.length > 0) {
       this.commitAndBroadcast('submissions', list, () =>
-        supabase.from('submissions').upsert(list.map(sanitizeSubmissionForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(list.map(s => toSirekapRow('submissions', s)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('submissions', list);
@@ -1366,8 +1485,8 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.notifyLocal('submissions', list);
     const { data, error } = await supabase
-      .from('submissions')
-      .upsert([sanitizeSubmissionForSupabase(sub)], { onConflict: 'id' });
+      .from(SUPABASE_TABLE_NAME)
+      .upsert([toSirekapRow('submissions', sub)], { onConflict: 'id' });
     if (error) throw error;
     broadcastRealtimeChange('submissions', list).catch(() => {});
     return data;
@@ -1378,7 +1497,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(list));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('submissions', list, () =>
-      supabase.from('submissions').delete().eq('id', subId)
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'submissions').eq('id', subId)
     );
   },
 
@@ -1386,7 +1505,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('submissions', [], () =>
-      supabase.from('submissions').delete().neq('id', '___all___')
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'submissions')
     );
   },
 
@@ -1404,7 +1523,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.MATA_LOMBA, JSON.stringify(list));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('matalomba', list, () =>
-      supabase.from('mata_lomba').delete().eq('id', mlId)
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'mata_lomba').eq('id', mlId)
     );
   },
 
@@ -1422,7 +1541,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.PESERTA, JSON.stringify(list));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('peserta', list, () =>
-      supabase.from('peserta').delete().eq('id', pstId)
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'peserta').eq('id', pstId)
     );
   },
 
@@ -1445,7 +1564,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (list.length > 0) {
       this.commitAndBroadcast('voting_categories', list, () =>
-        supabase.from('voting_categories').upsert(list.map(sanitizeVotingCategoryForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(list.map(c => toSirekapRow('voting_categories', c)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('voting_categories', list);
@@ -1465,7 +1584,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.VOTING_CATEGORIES, JSON.stringify(list));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('voting_categories', list, () =>
-      supabase.from('voting_categories').delete().eq('id', catId)
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'voting_categories').eq('id', catId)
     );
   },
 
@@ -1488,7 +1607,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (list.length > 0) {
       this.commitAndBroadcast('topup_requests', list, () =>
-        supabase.from('topup_requests').upsert(list.map(sanitizeTopupRequestForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(list.map(t => toSirekapRow('topup_requests', t)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('topup_requests', list);
@@ -1508,7 +1627,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.TOPUP_REQUESTS, JSON.stringify(list));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('topup_requests', list, () =>
-      supabase.from('topup_requests').delete().eq('id', reqId)
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'topup_requests').eq('id', reqId)
     );
   },
 
@@ -1537,7 +1656,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     if (list.length > 0) {
       this.commitAndBroadcast('vote_records', list, () =>
-        supabase.from('vote_records').upsert(list.map(sanitizeVoteRecordForSupabase), { onConflict: 'id' })
+        supabase.from(SUPABASE_TABLE_NAME).upsert(list.map(v => toSirekapRow('vote_records', v)), { onConflict: 'id' })
       );
     } else {
       this.broadcastChange('vote_records', list);
@@ -1548,7 +1667,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.VOTE_RECORDS, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('vote_records', [], () =>
-      supabase.from('vote_records').delete().neq('id', '___all___')
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'vote_records')
     );
   },
 
@@ -1556,7 +1675,7 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.TOPUP_REQUESTS, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.commitAndBroadcast('topup_requests', [], () =>
-      supabase.from('topup_requests').delete().neq('id', '___all___')
+      supabase.from(SUPABASE_TABLE_NAME).delete().eq('entity_type', 'topup_requests')
     );
   },
 
@@ -1618,7 +1737,7 @@ export const StorageService = {
     lastSavedConfigSnapshot = serialized;
     lastSavedConfigAt = now;
     this.commitAndBroadcast('event_config', cleanCfg, () =>
-      supabase.from('event_config').upsert([sanitizeEventConfigForSupabase(cleanCfg)], { onConflict: 'id' })
+      supabase.from(SUPABASE_TABLE_NAME).upsert([toSirekapRow('event_config', cleanCfg)], { onConflict: 'id' })
     );
   },
 
@@ -1631,8 +1750,8 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.notifyLocal('event_config', cleanCfg);
     const { data, error } = await supabase
-      .from('event_config')
-      .upsert([sanitizeEventConfigForSupabase(cleanCfg)], { onConflict: 'id' });
+      .from(SUPABASE_TABLE_NAME)
+      .upsert([toSirekapRow('event_config', cleanCfg)], { onConflict: 'id' });
     if (error) throw error;
     broadcastRealtimeChange('event_config', cleanCfg).catch(() => {});
     return data;
