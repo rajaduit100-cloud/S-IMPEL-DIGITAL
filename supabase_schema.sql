@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- SKEMA DATABASE TUNGGAL (TABEL: "S-IMPEL DIGITAL") & REALTIME
--- Proyek Supabase: fidnvsdhyswsbnlwifnu
--- URL: https://fidnvsdhyswsbnlwifnu.supabase.co
+-- Proyek Supabase: nzbaqerfaxjjrwhlaway
+-- URL: https://nzbaqerfaxjjrwhlaway.supabase.co
 -- Nama Tabel Utama (Table Editor): S-IMPEL DIGITAL
 -- Jalankan seluruh skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
@@ -65,43 +65,8 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
 
 -- ==============================================================================
--- 4. STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK (OPSIONAL MEDIA)
--- ==============================================================================
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
-ON CONFLICT (id) DO UPDATE SET public = true;
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Read"
-ON storage.objects FOR SELECT
-TO anon, authenticated
-USING (bucket_id = 'S-IMPEL DIGITAL');
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Insert"
-ON storage.objects FOR INSERT
-TO anon, authenticated
-WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Update"
-ON storage.objects FOR UPDATE
-TO anon, authenticated
-USING (bucket_id = 'S-IMPEL DIGITAL')
-WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Delete"
-ON storage.objects FOR DELETE
-TO anon, authenticated
-USING (bucket_id = 'S-IMPEL DIGITAL');
-
-GRANT USAGE ON SCHEMA storage TO anon, authenticated;
-GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
-GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
-
--- ==============================================================================
--- 5. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "S-IMPEL DIGITAL"
+-- 4. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "S-IMPEL DIGITAL"
+-- (Dijalankan sebelum blok Storage agar Realtime selalu aktif tanpa terhambat izin storage)
 -- ==============================================================================
 ALTER TABLE public."S-IMPEL DIGITAL" REPLICA IDENTITY FULL;
 
@@ -110,4 +75,46 @@ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public."S-IMPEL DIGITAL";
 EXCEPTION
     WHEN duplicate_object THEN NULL;
+END $$;
+
+-- ==============================================================================
+-- 5. STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK (OPSIONAL MEDIA)
+-- ==============================================================================
+DO $$
+BEGIN
+    INSERT INTO storage.buckets (id, name, public)
+    VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
+    ON CONFLICT (id) DO UPDATE SET public = true;
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Read"
+    ON storage.objects FOR SELECT
+    TO anon, authenticated
+    USING (bucket_id = 'S-IMPEL DIGITAL');
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Insert"
+    ON storage.objects FOR INSERT
+    TO anon, authenticated
+    WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Update"
+    ON storage.objects FOR UPDATE
+    TO anon, authenticated
+    USING (bucket_id = 'S-IMPEL DIGITAL')
+    WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Delete"
+    ON storage.objects FOR DELETE
+    TO anon, authenticated
+    USING (bucket_id = 'S-IMPEL DIGITAL');
+
+    GRANT USAGE ON SCHEMA storage TO anon, authenticated;
+    GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
+    GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
+EXCEPTION
+    WHEN OTHERS THEN
+        RAISE NOTICE 'Storage bucket/policy dilewati (%). Silakan buat bucket "S-IMPEL DIGITAL" (Public) lewat menu Storage jika diperlukan.', SQLERRM;
 END $$;

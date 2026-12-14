@@ -11,7 +11,7 @@ import {
   VoteRecord,
   VotingCategory
 } from '../types';
-import { supabase, SUPABASE_TABLE_NAME, broadcastRealtimeChange, subscribeToRealtimeChanges } from './supabase';
+import { supabase, SUPABASE_URL, SUPABASE_TABLE_NAME, broadcastRealtimeChange, subscribeToRealtimeChanges } from './supabase';
 
 export const DEFAULT_PAKET_LOMBA = 'Paket Utama';
 const PAKET_ICON_PREFIX = 'paket::';
@@ -266,7 +266,27 @@ const STORAGE_KEYS = {
   EVENT_CONFIG: 'simpel_event_config_v2',
   CURRENT_USER: 'simpel_current_user_v2',
   INITIALIZED: 'simpel_initialized_v2',
+  SUPABASE_PROJECT_MARKER: 'simpel_supabase_url_v2',
 };
+
+function ensureProjectCacheClean() {
+  if (typeof window === 'undefined') return;
+  try {
+    const activeUrl = localStorage.getItem(STORAGE_KEYS.SUPABASE_PROJECT_MARKER);
+    if (activeUrl !== SUPABASE_URL) {
+      Object.entries(STORAGE_KEYS).forEach(([keyName, storageKey]) => {
+        if (keyName !== 'SUPABASE_PROJECT_MARKER') {
+          localStorage.removeItem(storageKey);
+        }
+      });
+      localStorage.setItem(STORAGE_KEYS.SUPABASE_PROJECT_MARKER, SUPABASE_URL);
+    }
+  } catch {}
+}
+
+if (typeof window !== 'undefined') {
+  ensureProjectCacheClean();
+}
 
 // Default seed data
 const DEFAULT_EVENT_CONFIG: EventConfig = {
@@ -1120,9 +1140,10 @@ export const StorageService = {
     };
   },
 
-  // Sinkronisasi otomatis seluruh data dari tabel tunggal 'sirekap' ke state aplikasi
+  // Sinkronisasi otomatis seluruh data dari tabel tunggal 'S-IMPEL DIGITAL' ke state aplikasi
   async syncFromSupabase() {
     try {
+      ensureProjectCacheClean();
       const { data: rows, error } = await supabase
         .from(SUPABASE_TABLE_NAME)
         .select('*');
@@ -1260,7 +1281,10 @@ export const StorageService = {
       };
 
       const targetKey = keyMap[cleanType];
-      if (!targetKey) return;
+      if (!targetKey) {
+        await this.syncFromSupabase();
+        return;
+      }
 
       const finalList = cleanType === 'mata_lomba' ? normalizeMataLombaList(items) : items;
       if (setCacheIfChanged(targetKey, finalList)) {
@@ -1508,12 +1532,15 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.SUBMISSIONS, JSON.stringify(list));
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.notifyLocal('submissions', list);
-    const { data, error } = await supabase
-      .from(SUPABASE_TABLE_NAME)
-      .upsert([toSirekapRow('submissions', sub)], { onConflict: 'id' });
-    if (error) throw error;
-    broadcastRealtimeChange('submissions', list).catch(() => {});
-    return data;
+    try {
+      const { data, error } = await supabase
+        .from(SUPABASE_TABLE_NAME)
+        .upsert([toSirekapRow('submissions', sub)], { onConflict: 'id' });
+      if (error) throw error;
+      return data;
+    } finally {
+      broadcastRealtimeChange('submissions', list).catch(() => {});
+    }
   },
 
   deleteSubmission(subId: string) {
@@ -1804,12 +1831,15 @@ export const StorageService = {
     localStorage.setItem(STORAGE_KEYS.EVENT_CONFIG, serialized);
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
     this.notifyLocal('event_config', cleanCfg);
-    const { data, error } = await supabase
-      .from(SUPABASE_TABLE_NAME)
-      .upsert([toSirekapRow('event_config', cleanCfg)], { onConflict: 'id' });
-    if (error) throw error;
-    broadcastRealtimeChange('event_config', cleanCfg).catch(() => {});
-    return data;
+    try {
+      const { data, error } = await supabase
+        .from(SUPABASE_TABLE_NAME)
+        .upsert([toSirekapRow('event_config', cleanCfg)], { onConflict: 'id' });
+      if (error) throw error;
+      return data;
+    } finally {
+      broadcastRealtimeChange('event_config', cleanCfg).catch(() => {});
+    }
   },
 
   // BACKUP & RESTORE

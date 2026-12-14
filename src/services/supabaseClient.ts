@@ -211,7 +211,7 @@ export async function insertVoteToSupabase(
  */
 export function subscribeToSubmissionsTable(onUpdate: (payload: any) => void) {
   const channel = supabase
-    .channel('sirekap_submissions_feed')
+    .channel('simpel_digital_submissions_feed')
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: SUPABASE_TABLE_NAME },

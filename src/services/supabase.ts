@@ -1,13 +1,18 @@
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 
-// Supabase Connection Credentials (Proyek: fidnvsdhyswsbnlwifnu)
+// Supabase Connection Credentials (Proyek: nzbaqerfaxjjrwhlaway)
 // Project URL tanpa '/rest/v1/' untuk inisialisasi resmi @supabase/supabase-js
-const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://fidnvsdhyswsbnlwifnu.supabase.co';
+const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://nzbaqerfaxjjrwhlaway.supabase.co';
 export const SUPABASE_URL = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
+export const SUPABASE_REST_API_URL = `${SUPABASE_URL}/rest/v1/`;
+
+export const SUPABASE_PUBLISHABLE_KEY =
+  import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  'sb_publishable_PNfF-71S-QTh2JK6Xua6og_k8GSQ4V5';
 
 export const SUPABASE_ANON_KEY =
   import.meta.env?.VITE_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZpZG52c2RoeXN3c2JubHdpZm51Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNDk3NDEsImV4cCI6MjExMjgyNTc0MX0.IKlwEhM7tSmacMtkWCVyernsJoFFj1QFxUy9p3G_Emo';
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im56YmFxZXJmYXhqanJ3aGxhd2F5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNjAwMzgsImV4cCI6MjExMjgzNjAzOH0.wEZTs5Wg9-mQb2lPxGC-02VSoKvwttvinO8-kYeyWGo';
 
 export const SUPABASE_TABLE_NAME = 'S-IMPEL DIGITAL';
 
@@ -90,6 +95,8 @@ const MAX_BROADCAST_DATA_CHARS = 180000;
 let broadcastChannel: RealtimeChannel | null = null;
 let cdcChannel: RealtimeChannel | null = null;
 let isBroadcastSubscribed = false;
+let isDisposingBroadcast = false;
+let isDisposingCdc = false;
 let broadcastReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let cdcReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let cdcReconnectAttempt = 0;
@@ -153,14 +160,16 @@ const flushPendingBroadcasts = async () => {
 };
 
 const scheduleBroadcastReconnect = () => {
-  if (broadcastReconnectTimer || typeof window === 'undefined') return;
+  if (broadcastReconnectTimer || isDisposingBroadcast || typeof window === 'undefined') return;
   broadcastReconnectTimer = setTimeout(() => {
     broadcastReconnectTimer = null;
     if (broadcastChannel) {
+      isDisposingBroadcast = true;
       try {
         supabase.removeChannel(broadcastChannel);
       } catch {}
       broadcastChannel = null;
+      isDisposingBroadcast = false;
     }
     isBroadcastSubscribed = false;
     initBroadcastChannel();
@@ -168,16 +177,18 @@ const scheduleBroadcastReconnect = () => {
 };
 
 const scheduleCdcReconnect = () => {
-  if (cdcReconnectTimer || typeof window === 'undefined') return;
+  if (cdcReconnectTimer || isDisposingCdc || typeof window === 'undefined') return;
   const delayMs = Math.min(15000, 2000 * Math.pow(1.6, cdcReconnectAttempt));
   cdcReconnectAttempt += 1;
   cdcReconnectTimer = setTimeout(() => {
     cdcReconnectTimer = null;
     if (cdcChannel) {
+      isDisposingCdc = true;
       try {
         supabase.removeChannel(cdcChannel);
       } catch {}
       cdcChannel = null;
+      isDisposingCdc = false;
     }
     initCdcChannel();
   }, delayMs);
@@ -203,6 +214,7 @@ const initBroadcastChannel = (): RealtimeChannel => {
   });
 
   broadcastChannel.subscribe((status, err) => {
+    if (isDisposingBroadcast) return;
     if (status === 'SUBSCRIBED') {
       isBroadcastSubscribed = true;
       flushPendingBroadcasts().catch(() => {});
@@ -236,6 +248,7 @@ const initCdcChannel = (): RealtimeChannel => {
   );
 
   cdcChannel.subscribe((status, err) => {
+    if (isDisposingCdc) return;
     if (status === 'SUBSCRIBED') {
       cdcReconnectAttempt = 0;
       if (hasCdcConnectedOnce) {
@@ -268,9 +281,18 @@ export const initSupabaseRealtime = (): RealtimeChannel => {
   }
 };
 
-// Mulai koneksi WebSocket Realtime secepat mungkin di browser
+// Mulai koneksi WebSocket Realtime secepat mungkin di browser & pulihkan saat online kembali
 if (typeof window !== 'undefined') {
   initSupabaseRealtime();
+  window.addEventListener('online', () => {
+    if (!isBroadcastSubscribed) {
+      scheduleBroadcastReconnect();
+    }
+    cdcReconnectAttempt = 0;
+    if (!cdcChannel) {
+      initCdcChannel();
+    }
+  });
 }
 
 /**
@@ -310,8 +332,8 @@ export const subscribeToRealtimeChanges = (callback: (type: string, payload?: an
 
 export const SUPABASE_SCHEMA_SQL = `-- ==============================================================================
 -- SKEMA DATABASE TUNGGAL (TABEL: "S-IMPEL DIGITAL") & REALTIME
--- Proyek Supabase: fidnvsdhyswsbnlwifnu
--- URL: https://fidnvsdhyswsbnlwifnu.supabase.co
+-- Proyek Supabase: nzbaqerfaxjjrwhlaway
+-- URL: https://nzbaqerfaxjjrwhlaway.supabase.co
 -- Nama Tabel Utama (Table Editor): S-IMPEL DIGITAL
 -- Jalankan seluruh skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
@@ -373,43 +395,8 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
 
 -- ==============================================================================
--- 4. STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK
--- ==============================================================================
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
-ON CONFLICT (id) DO UPDATE SET public = true;
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Read"
-ON storage.objects FOR SELECT
-TO anon, authenticated
-USING (bucket_id = 'S-IMPEL DIGITAL');
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Insert"
-ON storage.objects FOR INSERT
-TO anon, authenticated
-WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Update"
-ON storage.objects FOR UPDATE
-TO anon, authenticated
-USING (bucket_id = 'S-IMPEL DIGITAL')
-WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
-
-DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
-CREATE POLICY "S-IMPEL DIGITAL Public Delete"
-ON storage.objects FOR DELETE
-TO anon, authenticated
-USING (bucket_id = 'S-IMPEL DIGITAL');
-
-GRANT USAGE ON SCHEMA storage TO anon, authenticated;
-GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
-GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
-
--- ==============================================================================
--- 5. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "S-IMPEL DIGITAL"
+-- 4. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "S-IMPEL DIGITAL"
+-- (Dijalankan tepat setelah tabel dibuat agar Realtime selalu aktif 100%)
 -- ==============================================================================
 ALTER TABLE public."S-IMPEL DIGITAL" REPLICA IDENTITY FULL;
 
@@ -418,4 +405,46 @@ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public."S-IMPEL DIGITAL";
 EXCEPTION
     WHEN duplicate_object THEN NULL;
+END $$;
+
+-- ==============================================================================
+-- 5. STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK (AMAN TERISOLASI)
+-- ==============================================================================
+DO $$
+BEGIN
+    INSERT INTO storage.buckets (id, name, public)
+    VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
+    ON CONFLICT (id) DO UPDATE SET public = true;
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Read"
+    ON storage.objects FOR SELECT
+    TO anon, authenticated
+    USING (bucket_id = 'S-IMPEL DIGITAL');
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Insert"
+    ON storage.objects FOR INSERT
+    TO anon, authenticated
+    WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Update"
+    ON storage.objects FOR UPDATE
+    TO anon, authenticated
+    USING (bucket_id = 'S-IMPEL DIGITAL')
+    WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+
+    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
+    CREATE POLICY "S-IMPEL DIGITAL Public Delete"
+    ON storage.objects FOR DELETE
+    TO anon, authenticated
+    USING (bucket_id = 'S-IMPEL DIGITAL');
+
+    GRANT USAGE ON SCHEMA storage TO anon, authenticated;
+    GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
+    GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
+EXCEPTION
+    WHEN OTHERS THEN
+        RAISE NOTICE 'Storage bucket/policy dilewati (%). Silakan buat bucket "S-IMPEL DIGITAL" (Public) lewat menu Storage jika diperlukan.', SQLERRM;
 END $$;`;
