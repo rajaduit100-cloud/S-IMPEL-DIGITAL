@@ -9,7 +9,7 @@ export const SUPABASE_ANON_KEY =
   import.meta.env?.VITE_SUPABASE_ANON_KEY ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZpZG52c2RoeXN3c2JubHdpZm51Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNDk3NDEsImV4cCI6MjExMjgyNTc0MX0.IKlwEhM7tSmacMtkWCVyernsJoFFj1QFxUy9p3G_Emo';
 
-export const SUPABASE_TABLE_NAME = 'sirekap';
+export const SUPABASE_TABLE_NAME = 'S-IMPEL DIGITAL';
 
 export const SUPABASE_STORAGE_BUCKET =
   import.meta.env?.VITE_SUPABASE_STORAGE_BUCKET || 'S-IMPEL DIGITAL';
@@ -78,12 +78,12 @@ export const uploadToSupabaseStorage = async (
 };
 
 /**
- * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service (Tabel: sirekap)
+ * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service (Tabel: S-IMPEL DIGITAL)
  * Menggunakan dua kanal terpisah (Broadcast + Postgres CDC) agar kegagalan salah satu kanal
  * tidak memutus sinkronisasi real-time antar pengguna dan perangkat.
  */
-const BROADCAST_CHANNEL_NAME = 'sirekap_broadcast_v1';
-const CDC_CHANNEL_NAME = 'sirekap_cdc_v1';
+const BROADCAST_CHANNEL_NAME = 'simpel_digital_broadcast_v1';
+const CDC_CHANNEL_NAME = 'simpel_digital_cdc_v1';
 const TAB_SENDER_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const MAX_BROADCAST_DATA_CHARS = 180000;
 
@@ -309,15 +309,15 @@ export const subscribeToRealtimeChanges = (callback: (type: string, payload?: an
 };
 
 export const SUPABASE_SCHEMA_SQL = `-- ==============================================================================
--- SKEMA DATABASE TUNGGAL (TABEL: sirekap) & REALTIME - S-IMPEL DIGITAL
+-- SKEMA DATABASE TUNGGAL (TABEL: "S-IMPEL DIGITAL") & REALTIME
 -- Proyek Supabase: fidnvsdhyswsbnlwifnu
 -- URL: https://fidnvsdhyswsbnlwifnu.supabase.co
--- Nama Tabel Utama: sirekap
+-- Nama Tabel Utama (Table Editor): S-IMPEL DIGITAL
 -- Jalankan seluruh skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
 
--- 1. TABEL UTAMA: public.sirekap
-CREATE TABLE IF NOT EXISTS public.sirekap (
+-- 1. TABEL UTAMA: public."S-IMPEL DIGITAL"
+CREATE TABLE IF NOT EXISTS public."S-IMPEL DIGITAL" (
     "id" TEXT PRIMARY KEY,
     "entity_type" TEXT NOT NULL,
     "data" JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -338,27 +338,27 @@ CREATE TABLE IF NOT EXISTS public.sirekap (
     "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_sirekap_entity_type ON public.sirekap ("entity_type");
-CREATE INDEX IF NOT EXISTS idx_sirekap_mata_lomba ON public.sirekap ("mataLombaId");
-CREATE INDEX IF NOT EXISTS idx_sirekap_peserta ON public.sirekap ("pesertaId");
-CREATE INDEX IF NOT EXISTS idx_sirekap_status ON public.sirekap ("status");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_entity_type ON public."S-IMPEL DIGITAL" ("entity_type");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_mata_lomba ON public."S-IMPEL DIGITAL" ("mataLombaId");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_peserta ON public."S-IMPEL DIGITAL" ("pesertaId");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_status ON public."S-IMPEL DIGITAL" ("status");
 
 -- ==============================================================================
 -- 2. ROW LEVEL SECURITY (RLS) & POLICY AKSES PENUH (ANON / GUEST & AUTHENTICATED)
 -- ==============================================================================
-ALTER TABLE public.sirekap ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."S-IMPEL DIGITAL" ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "Allow anon full access sirekap" ON public.sirekap;
-CREATE POLICY "Allow anon full access sirekap"
-ON public.sirekap
+DROP POLICY IF EXISTS "Allow anon full access S-IMPEL DIGITAL" ON public."S-IMPEL DIGITAL";
+CREATE POLICY "Allow anon full access S-IMPEL DIGITAL"
+ON public."S-IMPEL DIGITAL"
 FOR ALL
 TO anon
 USING (true)
 WITH CHECK (true);
 
-DROP POLICY IF EXISTS "Allow authenticated full access sirekap" ON public.sirekap;
-CREATE POLICY "Allow authenticated full access sirekap"
-ON public.sirekap
+DROP POLICY IF EXISTS "Allow authenticated full access S-IMPEL DIGITAL" ON public."S-IMPEL DIGITAL";
+CREATE POLICY "Allow authenticated full access S-IMPEL DIGITAL"
+ON public."S-IMPEL DIGITAL"
 FOR ALL
 TO authenticated
 USING (true)
@@ -368,7 +368,7 @@ WITH CHECK (true);
 -- 3. HAK AKSES SCHEMA PUBLIC (MEMASTIKAN CRUD & REALTIME BERJALAN LANCAR)
 -- ==============================================================================
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT ALL PRIVILEGES ON TABLE public.sirekap TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE public."S-IMPEL DIGITAL" TO anon, authenticated;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
 
@@ -409,13 +409,13 @@ GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
 GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
 
 -- ==============================================================================
--- 5. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL sirekap
+-- 5. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "S-IMPEL DIGITAL"
 -- ==============================================================================
-ALTER TABLE public.sirekap REPLICA IDENTITY FULL;
+ALTER TABLE public."S-IMPEL DIGITAL" REPLICA IDENTITY FULL;
 
 DO $$
 BEGIN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.sirekap;
+    ALTER PUBLICATION supabase_realtime ADD TABLE public."S-IMPEL DIGITAL";
 EXCEPTION
     WHEN duplicate_object THEN NULL;
 END $$;`;
