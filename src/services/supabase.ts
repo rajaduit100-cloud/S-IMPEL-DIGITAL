@@ -25,6 +25,7 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON
     detectSessionInUrl: true,
   },
   realtime: {
+    heartbeatIntervalMs: 15000,
     params: {
       eventsPerSecond: 50,
     },
@@ -78,16 +79,22 @@ export const uploadToSupabaseStorage = async (
 
 /**
  * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service (Tabel: sirekap)
- * Menyediakan kanal sinkronisasi live real-time cepat & akurat antar semua pengguna dan perangkat
+ * Menggunakan dua kanal terpisah (Broadcast + Postgres CDC) agar kegagalan salah satu kanal
+ * tidak memutus sinkronisasi real-time antar pengguna dan perangkat.
  */
-const CHANNEL_NAME = 'sirekap_realtime_channel_v1';
+const BROADCAST_CHANNEL_NAME = 'sirekap_broadcast_v1';
+const CDC_CHANNEL_NAME = 'sirekap_cdc_v1';
 const TAB_SENDER_ID = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const MAX_BROADCAST_DATA_CHARS = 180000;
 
-let realtimeChannel: RealtimeChannel | null = null;
-let isChannelSubscribed = false;
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-let hasConnectedOnce = false;
+let broadcastChannel: RealtimeChannel | null = null;
+let cdcChannel: RealtimeChannel | null = null;
+let isBroadcastSubscribed = false;
+let broadcastReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let cdcReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let cdcReconnectAttempt = 0;
+let hasBroadcastConnectedOnce = false;
+let hasCdcConnectedOnce = false;
 const pendingBroadcasts = new Map<string, any>();
 const listeners = new Set<(event: string, payload?: any) => void>();
 
@@ -102,7 +109,7 @@ const emitToListeners = (event: string, payload?: any) => {
 };
 
 const sendRealtimePayload = async (type: string, data?: any): Promise<void> => {
-  if (!realtimeChannel || !isChannelSubscribed) return;
+  if (!broadcastChannel || !isBroadcastSubscribed) return;
 
   let compact = false;
   let payloadData = data;
@@ -119,7 +126,7 @@ const sendRealtimePayload = async (type: string, data?: any): Promise<void> => {
     }
   }
 
-  await realtimeChannel.send({
+  await broadcastChannel.send({
     type: 'broadcast',
     event: 'data_changed',
     payload: {
@@ -133,7 +140,7 @@ const sendRealtimePayload = async (type: string, data?: any): Promise<void> => {
 };
 
 const flushPendingBroadcasts = async () => {
-  if (!realtimeChannel || !isChannelSubscribed || pendingBroadcasts.size === 0) return;
+  if (!broadcastChannel || !isBroadcastSubscribed || pendingBroadcasts.size === 0) return;
   const queued = Array.from(pendingBroadcasts.entries());
   pendingBroadcasts.clear();
   for (const [type, data] of queued) {
@@ -145,71 +152,118 @@ const flushPendingBroadcasts = async () => {
   }
 };
 
-const scheduleReconnect = () => {
-  if (reconnectTimer || typeof window === 'undefined') return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    if (realtimeChannel) {
+const scheduleBroadcastReconnect = () => {
+  if (broadcastReconnectTimer || typeof window === 'undefined') return;
+  broadcastReconnectTimer = setTimeout(() => {
+    broadcastReconnectTimer = null;
+    if (broadcastChannel) {
       try {
-        supabase.removeChannel(realtimeChannel);
+        supabase.removeChannel(broadcastChannel);
       } catch {}
-      realtimeChannel = null;
+      broadcastChannel = null;
     }
-    isChannelSubscribed = false;
-    initSupabaseRealtime();
-  }, 1200);
+    isBroadcastSubscribed = false;
+    initBroadcastChannel();
+  }, 1500);
+};
+
+const scheduleCdcReconnect = () => {
+  if (cdcReconnectTimer || typeof window === 'undefined') return;
+  const delayMs = Math.min(15000, 2000 * Math.pow(1.6, cdcReconnectAttempt));
+  cdcReconnectAttempt += 1;
+  cdcReconnectTimer = setTimeout(() => {
+    cdcReconnectTimer = null;
+    if (cdcChannel) {
+      try {
+        supabase.removeChannel(cdcChannel);
+      } catch {}
+      cdcChannel = null;
+    }
+    initCdcChannel();
+  }, delayMs);
+};
+
+const initBroadcastChannel = (): RealtimeChannel => {
+  if (broadcastChannel) return broadcastChannel;
+
+  broadcastChannel = supabase.channel(BROADCAST_CHANNEL_NAME, {
+    config: {
+      broadcast: {
+        self: false,
+        ack: false,
+      },
+    },
+  });
+
+  broadcastChannel.on('broadcast', { event: 'data_changed' }, (payload) => {
+    const inner = payload?.payload;
+    if (inner?.senderId && inner.senderId === TAB_SENDER_ID) return;
+    const type = inner?.type || 'remote_update';
+    emitToListeners(type, inner);
+  });
+
+  broadcastChannel.subscribe((status, err) => {
+    if (status === 'SUBSCRIBED') {
+      isBroadcastSubscribed = true;
+      flushPendingBroadcasts().catch(() => {});
+      if (hasBroadcastConnectedOnce) {
+        emitToListeners('realtime_reconnected', { channel: 'broadcast', timestamp: Date.now() });
+      }
+      hasBroadcastConnectedOnce = true;
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      if (err) {
+        console.warn('[Supabase Broadcast] Channel status:', status, err.message || err);
+      }
+      isBroadcastSubscribed = false;
+      scheduleBroadcastReconnect();
+    }
+  });
+
+  return broadcastChannel;
+};
+
+const initCdcChannel = (): RealtimeChannel => {
+  if (cdcChannel) return cdcChannel;
+
+  cdcChannel = supabase.channel(CDC_CHANNEL_NAME);
+
+  cdcChannel.on(
+    'postgres_changes',
+    { event: '*', schema: 'public', table: SUPABASE_TABLE_NAME },
+    (payload) => {
+      emitToListeners(`postgres_${SUPABASE_TABLE_NAME}_${payload.eventType}`, payload);
+    }
+  );
+
+  cdcChannel.subscribe((status, err) => {
+    if (status === 'SUBSCRIBED') {
+      cdcReconnectAttempt = 0;
+      if (hasCdcConnectedOnce) {
+        emitToListeners('realtime_reconnected', { channel: 'cdc', timestamp: Date.now() });
+      }
+      hasCdcConnectedOnce = true;
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      if (err) {
+        console.warn(
+          `[Supabase CDC "${SUPABASE_TABLE_NAME}"] Status ${status}:`,
+          err.message || err,
+          '— Pastikan script supabase_schema.sql sudah dijalankan di SQL Editor Supabase.'
+        );
+      }
+      scheduleCdcReconnect();
+    }
+  });
+
+  return cdcChannel;
 };
 
 export const initSupabaseRealtime = (): RealtimeChannel => {
-  if (realtimeChannel) {
-    return realtimeChannel;
-  }
-
   try {
-    realtimeChannel = supabase.channel(CHANNEL_NAME, {
-      config: {
-        broadcast: {
-          self: false, // Jangan kirim broadcast kembali ke tab pengirim
-          ack: false,
-        },
-      },
-    });
-
-    // A. Dengarkan Realtime Broadcast antar browser/device
-    realtimeChannel.on('broadcast', { event: 'data_changed' }, (payload) => {
-      const inner = payload?.payload;
-      if (inner?.senderId && inner.senderId === TAB_SENDER_ID) return;
-      const type = inner?.type || 'remote_update';
-      emitToListeners(type, inner);
-    });
-
-    // B. Dengarkan Postgres CDC (INSERT, UPDATE, DELETE) langsung pada tabel 'sirekap'
-    realtimeChannel.on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: SUPABASE_TABLE_NAME },
-      (payload) => {
-        emitToListeners(`postgres_${SUPABASE_TABLE_NAME}_${payload.eventType}`, payload);
-      }
-    );
-
-    // Subscribe ke kanal dengan auto-reconnect & catch-up sync saat terhubung kembali
-    realtimeChannel.subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
-        isChannelSubscribed = true;
-        flushPendingBroadcasts().catch(() => {});
-        if (hasConnectedOnce) {
-          emitToListeners('realtime_reconnected', { timestamp: Date.now() });
-        }
-        hasConnectedOnce = true;
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        isChannelSubscribed = false;
-        scheduleReconnect();
-      }
-    });
-
-    return realtimeChannel;
+    const bChan = initBroadcastChannel();
+    initCdcChannel();
+    return bChan;
   } catch (err) {
-    console.warn('[Supabase Realtime] Failed to initialize channel:', err);
+    console.warn('[Supabase Realtime] Failed to initialize channels:', err);
     return null as unknown as RealtimeChannel;
   }
 };
@@ -225,10 +279,10 @@ if (typeof window !== 'undefined') {
  */
 export const broadcastRealtimeChange = async (type: string, data?: any): Promise<void> => {
   try {
-    if (!realtimeChannel) {
+    if (!broadcastChannel) {
       initSupabaseRealtime();
     }
-    if (!realtimeChannel || !isChannelSubscribed) {
+    if (!broadcastChannel || !isBroadcastSubscribed) {
       pendingBroadcasts.set(type, data);
       return;
     }
@@ -245,7 +299,7 @@ export const broadcastRealtimeChange = async (type: string, data?: any): Promise
  */
 export const subscribeToRealtimeChanges = (callback: (type: string, payload?: any) => void): (() => void) => {
   listeners.add(callback);
-  if (!realtimeChannel) {
+  if (!broadcastChannel || !cdcChannel) {
     initSupabaseRealtime();
   }
 

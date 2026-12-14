@@ -1,4 +1,11 @@
-export type UserRole = 'super_admin' | 'shadow_admin' | 'juri' | 'voter' | 'publik';
+export type UserRole =
+  | 'super_admin'
+  | 'shadow_admin'
+  | 'bidang_kegiatan'
+  | 'bendahara'
+  | 'juri'
+  | 'voter'
+  | 'publik';
 
 export interface User {
   id: string;

@@ -93,6 +93,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 }) => {
   const isSuperAdmin = currentUser.role === 'super_admin';
   const isShadowAdmin = currentUser.role === 'shadow_admin';
+  const isBidangKegiatan = currentUser.role === 'bidang_kegiatan';
+  const isBendahara = currentUser.role === 'bendahara';
 
   type AdminTab =
     | 'overview'
@@ -106,7 +108,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'jadwal_lokasi'
     | 'settings';
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const allowedTabs: AdminTab[] = isBidangKegiatan
+    ? ['matalomba', 'approvals', 'voting_cat', 'cetak_laporan']
+    : isBendahara
+    ? ['dana_topup']
+    : [
+        'overview',
+        'approvals',
+        'matalomba',
+        'jadwal_lokasi',
+        'peserta',
+        'users',
+        'dana_topup',
+        'voting_cat',
+        'cetak_laporan',
+        'settings',
+      ];
+
+  const [activeTab, setActiveTab] = useState<AdminTab>(() =>
+    isBidangKegiatan ? 'matalomba' : isBendahara ? 'dana_topup' : 'overview'
+  );
+
+  useEffect(() => {
+    if (!allowedTabs.includes(activeTab)) {
+      setActiveTab(allowedTabs[0]);
+    }
+  }, [currentUser.role, activeTab]);
 
   // Real-time cached lists
   const [mataLombaList, setMataLombaList] = useState(StorageService.getMataLomba());
@@ -1122,7 +1149,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const parts = lines[i].split(',').map(p => p.trim());
         if (parts.length >= 4) {
           const [uname, pass, name, roleStr, phone] = parts;
-          const role = (roleStr === 'juri' || roleStr === 'voter' || roleStr === 'shadow_admin') ? roleStr : 'voter';
+          const role =
+            roleStr === 'juri' ||
+            roleStr === 'voter' ||
+            roleStr === 'shadow_admin' ||
+            roleStr === 'bidang_kegiatan' ||
+            roleStr === 'bendahara'
+              ? roleStr
+              : 'voter';
 
           if (!curUsers.some(u => u.username.toLowerCase() === uname.toLowerCase())) {
             curUsers.push({
@@ -1335,9 +1369,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border ${
                 isSuperAdmin
                   ? 'bg-amber-900/60 text-amber-300 border-amber-600/40'
+                  : isBidangKegiatan
+                  ? 'bg-purple-900/60 text-purple-300 border-purple-600/40'
+                  : isBendahara
+                  ? 'bg-teal-900/60 text-teal-300 border-teal-600/40'
                   : 'bg-blue-900/60 text-blue-300 border-blue-600/40'
               }`}>
-                {isSuperAdmin ? 'Super Admin Utama' : 'Admin Bayangan (Co-Admin Operasional)'}
+                {isSuperAdmin
+                  ? 'Super Admin Utama'
+                  : isBidangKegiatan
+                  ? 'Bidang Kegiatan'
+                  : isBendahara
+                  ? 'Bendahara (Verifikasi DANA)'
+                  : 'Admin Bayangan (Co-Admin Operasional)'}
               </span>
             </div>
             <p className="text-xs text-stone-400">
@@ -1347,17 +1391,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => {
-              setPrintMode('rekapan_per_matalomba');
-              setPrintModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-stone-950 font-bold rounded-xl text-xs cursor-pointer shadow"
-            title="Integrasi Cetak: Langsung terhubung ke printer fisik / thermal"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Cetak Printer
-          </button>
+          {!isBendahara && (
+            <button
+              onClick={() => {
+                setPrintMode('rekapan_per_matalomba');
+                setPrintModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-stone-950 font-bold rounded-xl text-xs cursor-pointer shadow"
+              title="Integrasi Cetak: Langsung terhubung ke printer fisik / thermal"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Cetak Printer
+            </button>
+          )}
           <button
             onClick={onViewPublic}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 rounded-xl text-xs font-semibold cursor-pointer"
@@ -1387,135 +1433,155 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Main Tabs Navigation */}
       <nav className="bg-stone-950/70 border-b border-stone-800 overflow-x-auto">
         <div className="max-w-7xl mx-auto px-4 flex space-x-1 py-2 text-xs font-semibold">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'overview' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <LayoutDashboard className="w-4 h-4" />
-            Ringkasan & Monitor
-          </button>
+          {allowedTabs.includes('overview') && (
+            <button
+              onClick={() => setActiveTab('overview')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'overview' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              Ringkasan & Monitor
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('approvals')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'approvals' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            Approval Nilai Juri
-            {submissions.filter(s => s.status === 'pending').length > 0 && (
-              <span className="bg-red-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
-                {submissions.filter(s => s.status === 'pending').length}
-              </span>
-            )}
-          </button>
+          {allowedTabs.includes('approvals') && (
+            <button
+              onClick={() => setActiveTab('approvals')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'approvals' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              Approval Nilai Juri
+              {submissions.filter(s => s.status === 'pending').length > 0 && (
+                <span className="bg-red-600 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
+                  {submissions.filter(s => s.status === 'pending').length}
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('matalomba')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'matalomba' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Award className="w-4 h-4" />
-            Mata Lomba & Kriteria
-          </button>
+          {allowedTabs.includes('matalomba') && (
+            <button
+              onClick={() => setActiveTab('matalomba')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'matalomba' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Award className="w-4 h-4" />
+              Mata Lomba & Kriteria
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('jadwal_lokasi')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'jadwal_lokasi' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Calendar className="w-4 h-4" />
-            Jadwal & Lokasi
-          </button>
+          {allowedTabs.includes('jadwal_lokasi') && (
+            <button
+              onClick={() => setActiveTab('jadwal_lokasi')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'jadwal_lokasi' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+              Jadwal & Lokasi
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('peserta')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'peserta' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            Manajemen Peserta
-          </button>
+          {allowedTabs.includes('peserta') && (
+            <button
+              onClick={() => setActiveTab('peserta')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'peserta' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Manajemen Peserta
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'users' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Shield className="w-4 h-4" />
-            Manajemen Pengguna
-          </button>
+          {allowedTabs.includes('users') && (
+            <button
+              onClick={() => setActiveTab('users')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'users' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              Manajemen Pengguna
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('dana_topup')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'dana_topup' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <CreditCard className="w-4 h-4" />
-            Verifikasi DANA QRIS
-            {topupList.filter(t => t.status === 'pending').length > 0 && (
-              <span className="bg-amber-500 text-stone-950 text-[10px] px-1.5 py-0.2 rounded-full font-bold">
-                {topupList.filter(t => t.status === 'pending').length}
-              </span>
-            )}
-          </button>
+          {allowedTabs.includes('dana_topup') && (
+            <button
+              onClick={() => setActiveTab('dana_topup')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'dana_topup' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <CreditCard className="w-4 h-4" />
+              Verifikasi DANA QRIS
+              {topupList.filter(t => t.status === 'pending').length > 0 && (
+                <span className="bg-amber-500 text-stone-950 text-[10px] px-1.5 py-0.2 rounded-full font-bold">
+                  {topupList.filter(t => t.status === 'pending').length}
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('voting_cat')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'voting_cat' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Vote className="w-4 h-4" />
-            Kategori Voting
-          </button>
+          {allowedTabs.includes('voting_cat') && (
+            <button
+              onClick={() => setActiveTab('voting_cat')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'voting_cat' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Vote className="w-4 h-4" />
+              Kategori Voting
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('cetak_laporan')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'cetak_laporan' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            <Printer className="w-4 h-4" />
-            Cetak PDF Resmi (A4)
-          </button>
+          {allowedTabs.includes('cetak_laporan') && (
+            <button
+              onClick={() => setActiveTab('cetak_laporan')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'cetak_laporan' ? 'bg-amber-600 text-white shadow' : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Printer className="w-4 h-4" />
+              Cetak PDF Resmi (A4)
+            </button>
+          )}
 
           {/* Settings Tab - STRICTLY RESTRICTED FOR SHADOW ADMIN */}
-          <button
-            onClick={() => {
-              if (isShadowAdmin) {
-                alert('Akses Dibatasi: Admin Bayangan (Shadow Admin) HANYA diizinkan mengoperasikan sistem dan TIDAK BISA mengubah konfigurasi apa pun yang dibuat oleh Admin Utama!');
-                return;
-              }
-              setActiveTab('settings');
-            }}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
-              activeTab === 'settings'
-                ? 'bg-amber-600 text-white shadow'
-                : isShadowAdmin
-                ? 'text-stone-600 hover:text-stone-500 cursor-not-allowed opacity-60'
-                : 'text-stone-400 hover:text-stone-200'
-            }`}
-            title={isShadowAdmin ? 'Terkunci untuk Admin Bayangan' : 'Pengaturan Sistem'}
-          >
-            <Settings className="w-4 h-4" />
-            Pengaturan & Kontrol Fitur
-            {isShadowAdmin && <span className="text-[10px] text-red-400 ml-1">🔒</span>}
-          </button>
+          {allowedTabs.includes('settings') && (
+            <button
+              onClick={() => {
+                if (isShadowAdmin) {
+                  alert('Akses Dibatasi: Admin Bayangan (Shadow Admin) HANYA diizinkan mengoperasikan sistem dan TIDAK BISA mengubah konfigurasi apa pun yang dibuat oleh Admin Utama!');
+                  return;
+                }
+                setActiveTab('settings');
+              }}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl whitespace-nowrap cursor-pointer transition-all ${
+                activeTab === 'settings'
+                  ? 'bg-amber-600 text-white shadow'
+                  : isShadowAdmin
+                  ? 'text-stone-600 hover:text-stone-500 cursor-not-allowed opacity-60'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+              title={isShadowAdmin ? 'Terkunci untuk Admin Bayangan' : 'Pengaturan Sistem'}
+            >
+              <Settings className="w-4 h-4" />
+              Pengaturan & Kontrol Fitur
+              {isShadowAdmin && <span className="text-[10px] text-red-400 ml-1">🔒</span>}
+            </button>
+          )}
         </div>
       </nav>
 
       {/* Content Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
         {/* TAB 1: OVERVIEW & LIVE MONITOR */}
-        {activeTab === 'overview' && (
+        {activeTab === 'overview' && allowedTabs.includes('overview') && (
           <div className="space-y-6">
             {/* Quick Stat Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2030,7 +2096,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 2: APPROVAL & VERIFIKASI NILAI JURI */}
-        {activeTab === 'approvals' && (
+        {activeTab === 'approvals' && allowedTabs.includes('approvals') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-stone-800 pb-4">
               <div>
@@ -2179,7 +2245,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 3: DAFTAR MATA LOMBA & PENGATURAN MULTI-JURI */}
-        {activeTab === 'matalomba' && (
+        {activeTab === 'matalomba' && allowedTabs.includes('matalomba') && (
           <div className="space-y-6">
             <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-stone-800 pb-4">
@@ -2355,7 +2421,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 4: CONTROL PANEL JADWAL & LOKASI LOMBA */}
-        {activeTab === 'jadwal_lokasi' && (
+        {activeTab === 'jadwal_lokasi' && allowedTabs.includes('jadwal_lokasi') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex justify-between items-center border-b border-stone-800 pb-4">
               <div>
@@ -2448,7 +2514,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 5: MANAJEMEN PESERTA */}
-        {activeTab === 'peserta' && (
+        {activeTab === 'peserta' && allowedTabs.includes('peserta') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-stone-800 pb-4">
               <div>
@@ -2549,7 +2615,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 6: MANAJEMEN PENGGUNA (RBAC) */}
-        {activeTab === 'users' && (
+        {activeTab === 'users' && allowedTabs.includes('users') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-stone-800 pb-4">
               <div>
@@ -2558,7 +2624,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Manajemen Akun Pengguna (RBAC)
                 </h2>
                 <p className="text-xs text-stone-400 mt-0.5">
-                  Kelola hak akses Super Admin, Admin Bayangan (Co-Admin), Dewan Juri, dan Voter dengan privasi password terlindungi.
+                  Kelola hak akses Super Admin, Admin Bayangan (Co-Admin), Bidang Kegiatan, Bendahara, Dewan Juri, dan Voter dengan privasi password terlindungi.
                 </p>
               </div>
 
@@ -2641,6 +2707,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               ? 'bg-amber-900/70 text-amber-300 border border-amber-500/40'
                               : user.role === 'shadow_admin'
                               ? 'bg-blue-900/70 text-blue-300 border border-blue-500/40'
+                              : user.role === 'bidang_kegiatan'
+                              ? 'bg-purple-900/70 text-purple-300 border border-purple-500/40'
+                              : user.role === 'bendahara'
+                              ? 'bg-teal-900/70 text-teal-300 border border-teal-500/40'
                               : user.role === 'juri'
                               ? 'bg-emerald-900/70 text-emerald-300 border border-emerald-500/40'
                               : 'bg-stone-800 text-stone-300'
@@ -2651,6 +2721,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td className="p-3 text-stone-400">
                           {user.role === 'voter' && `Saldo: ${user.voteBalance || 0} Suara`}
                           {user.role === 'juri' && `Tugas: ${user.assignedMataLombaIds?.length || 0} Lomba`}
+                          {user.role === 'bidang_kegiatan' && 'Akses: Mata Lomba, Approval, Voting & Cetak A4'}
+                          {user.role === 'bendahara' && 'Akses Khusus: Verifikasi DANA QRIS'}
                           {user.role === 'shadow_admin' && 'Akses Operasional Sistem'}
                           {user.role === 'super_admin' && 'Akses Penuh Seluruh Sistem'}
                         </td>
@@ -2684,7 +2756,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 7: VERIFIKASI DANA QRIS */}
-        {activeTab === 'dana_topup' && (
+        {activeTab === 'dana_topup' && allowedTabs.includes('dana_topup') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-stone-800 pb-4">
               <div>
@@ -2873,7 +2945,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 8: KATEGORI VOTING BERBAYAR */}
-        {activeTab === 'voting_cat' && (
+        {activeTab === 'voting_cat' && allowedTabs.includes('voting_cat') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-stone-800 pb-4">
               <div>
@@ -2938,7 +3010,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 9: CETAK & EKSPOR LAPORAN RESMI (PDF STANDAR A4) */}
-        {activeTab === 'cetak_laporan' && (
+        {activeTab === 'cetak_laporan' && allowedTabs.includes('cetak_laporan') && (
           <div className="bg-stone-950 border border-stone-800 rounded-2xl p-6 shadow-xl space-y-6">
             <div className="border-b border-stone-800 pb-4">
               <h2 className="text-base font-bold text-white flex items-center gap-2">
@@ -4382,6 +4454,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 >
                   <option value="juri">Dewan Juri / Penilai</option>
                   <option value="voter">Voter / Peserta Voting</option>
+                  <option value="bidang_kegiatan">Bidang Kegiatan (Mata Lomba, Approval, Voting & Cetak A4)</option>
+                  <option value="bendahara">Bendahara (Khusus Verifikasi DANA QRIS)</option>
                   <option value="shadow_admin">Admin Bayangan (Co-Admin Operasional)</option>
                   {isSuperAdmin && <option value="super_admin">Super Admin Utama</option>}
                 </select>

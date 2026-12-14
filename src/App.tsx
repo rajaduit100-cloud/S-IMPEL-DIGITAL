@@ -136,7 +136,10 @@ export const App: React.FC = () => {
           />
         ) : (
           <>
-            {(currentUser.role === 'super_admin' || currentUser.role === 'shadow_admin') && (
+            {(currentUser.role === 'super_admin' ||
+              currentUser.role === 'shadow_admin' ||
+              currentUser.role === 'bidang_kegiatan' ||
+              currentUser.role === 'bendahara') && (
               <AdminDashboard
                 currentUser={currentUser}
                 eventConfig={eventConfig}
