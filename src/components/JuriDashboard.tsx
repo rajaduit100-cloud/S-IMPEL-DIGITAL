@@ -33,7 +33,7 @@ export const JuriDashboard: React.FC<JuriDashboardProps> = ({ currentUser, onLog
   const [allPeserta, setAllPeserta] = useState(() => StorageService.getPeserta());
   const [allSubmissions, setAllSubmissions] = useState(() => StorageService.getSubmissions());
 
-  // Sinkronisasi otomatis data antar tab browser
+  // Sinkronisasi otomatis data secara Real-Time detik itu juga dari Supabase CDC & Broadcast
   useEffect(() => {
     const unsub = StorageService.onRemoteChange(() => {
       setAllMataLomba(StorageService.getMataLomba());

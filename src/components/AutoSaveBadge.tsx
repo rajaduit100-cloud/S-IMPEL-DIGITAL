@@ -23,10 +23,10 @@ export const AutoSaveBadge: React.FC<AutoSaveBadgeProps> = ({
         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-950/70 text-amber-300 border border-amber-500/40 animate-pulse shadow-sm ${
           compact ? 'text-[10px] px-2 py-0.5' : ''
         }`}
-        title="Sedang menyimpan perubahan..."
+        title="Sedang mengunggah perubahan ke database Supabase..."
       >
         <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />
-        <span>Menyimpan...</span>
+        <span>Menyimpan ke Cloud...</span>
       </div>
     );
   }
@@ -39,12 +39,12 @@ export const AutoSaveBadge: React.FC<AutoSaveBadgeProps> = ({
         }`}
         title={
           lastSaved
-            ? `Tersimpan pada ${lastSaved.toLocaleTimeString('id-ID')}`
-            : 'Perubahan tersimpan'
+            ? `Tersimpan permanen di database Supabase pada ${lastSaved.toLocaleTimeString('id-ID')}`
+            : 'Tersimpan permanen di database Supabase'
         }
       >
         <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-        <span>Tersimpan</span>
+        <span>Tersimpan di Supabase</span>
       </div>
     );
   }
@@ -56,7 +56,7 @@ export const AutoSaveBadge: React.FC<AutoSaveBadgeProps> = ({
         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-950/80 text-rose-300 border border-rose-500/50 hover:bg-rose-900 cursor-pointer transition-all ${
           compact ? 'text-[10px] px-2 py-0.5' : ''
         }`}
-        title={errorMessage || 'Terjadi kesalahan saat menyimpan. Klik untuk mencoba lagi.'}
+        title={errorMessage || 'Terjadi kesalahan saat menyimpan ke cloud. Klik untuk mencoba lagi.'}
       >
         <AlertCircle className="w-3 h-3 text-rose-400" />
         <span>Gagal (Coba Lagi)</span>
@@ -68,10 +68,10 @@ export const AutoSaveBadge: React.FC<AutoSaveBadgeProps> = ({
   return (
     <div
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium text-stone-400 border border-stone-800 bg-stone-900/50`}
-      title="Status sinkronisasi lokal aktif"
+      title="Status sinkronisasi real-time cloud aktif"
     >
       <Cloud className="w-3 h-3 text-stone-500" />
-      <span>Sinkronisasi Aktif</span>
+      <span>Cloud Sync Aktif</span>
     </div>
   );
 };
