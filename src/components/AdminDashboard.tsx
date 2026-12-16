@@ -3776,7 +3776,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div className="bg-stone-950 border border-stone-800 rounded-xl overflow-hidden">
                 <div className="flex items-center justify-between px-3 py-2 bg-stone-900 border-b border-stone-800 text-[11px] text-stone-400 font-mono">
-                  <span>supabase_schema.sql (Tabel "S-IMPEL DIGITAL" + RLS Policy + Realtime CDC)</span>
+                  <span>supabase_schema.sql (Tabel "SIMPEL DIGITAL" + RLS Policy + Realtime CDC)</span>
                   <span className="text-emerald-400 font-bold">● REALTIME READY</span>
                 </div>
                 <pre className="p-3 text-[11px] font-mono text-emerald-200/90 overflow-x-auto max-h-64 overflow-y-auto leading-relaxed whitespace-pre">

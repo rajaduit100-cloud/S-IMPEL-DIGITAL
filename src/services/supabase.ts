@@ -1,29 +1,25 @@
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 
-// Konfigurasi Koneksi Supabase (Proyek: imkgruibwecjdlmbugkz)
+// Konfigurasi Koneksi Supabase Baru (Proyek: mrbrmkbtidbtubzfhykd / SIMPEL DIGITAL)
 // Project URL tanpa '/rest/v1/' untuk inisialisasi resmi @supabase/supabase-js
-const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://imkgruibwecjdlmbugkz.supabase.co';
+const rawUrl = import.meta.env?.VITE_SUPABASE_URL || 'https://mrbrmkbtidbtubzfhykd.supabase.co';
 export const SUPABASE_URL = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
 export const SUPABASE_REST_API_URL = `${SUPABASE_URL}/rest/v1/`;
 
 export const SUPABASE_PUBLISHABLE_KEY =
   import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  'sb_publishable_fxRzHh9GhuD-CmRO1jDIyg_9kboOd8n';
-
-export const SUPABASE_ANON_KEY =
-  import.meta.env?.VITE_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInJlZiI6Imlta2dydWlid2VjamRsbWJ1Z2t6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyODYyNDIsImV4cCI6MjExMjg2MjI0Mn0.S0eZSGIY4-r0qyfnnXaNDGS82ln-aLsHBCPZWan8acU';
+  'sb_publishable_WdrFLba2dUvtjaHfyrRkSw_bLjj07TL';
 
 // Gunakan Publishable Key sebagai kunci aktif client-side (kompatibel penuh dengan Gateway REST, Storage & Realtime)
 export const SUPABASE_CLIENT_KEY = SUPABASE_PUBLISHABLE_KEY;
 
-export const SUPABASE_TABLE_NAME = 'S-IMPEL DIGITAL';
+export const SUPABASE_TABLE_NAME = 'SIMPEL DIGITAL';
 
 export const SUPABASE_STORAGE_BUCKET =
-  import.meta.env?.VITE_SUPABASE_STORAGE_BUCKET || 'S-IMPEL DIGITAL';
+  import.meta.env?.VITE_SUPABASE_STORAGE_BUCKET || 'SIMPEL DIGITAL';
 
 /**
- * 1. Client-Side Supabase Client (Singleton Public)
+ * 1. Client-Side Supabase Client (Singleton Public - Server Utama Aplikasi)
  */
 export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_CLIENT_KEY, {
   auth: {
@@ -32,7 +28,7 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_CLIE
     detectSessionInUrl: true,
   },
   realtime: {
-    heartbeatIntervalMs: 15000,
+    heartbeatIntervalMs: 10000,
     params: {
       eventsPerSecond: 50,
     },
@@ -40,7 +36,7 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_CLIE
 });
 
 /**
- * Helper Upload File ke Supabase Storage Bucket: "S-IMPEL DIGITAL"
+ * Helper Upload File ke Supabase Storage Bucket: "SIMPEL DIGITAL"
  * Mengembalikan Public URL jika sukses, atau null jika bucket belum aktif (aman ke fallback lokal).
  */
 export const uploadToSupabaseStorage = async (
@@ -85,9 +81,9 @@ export const uploadToSupabaseStorage = async (
 };
 
 /**
- * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service (Tabel: S-IMPEL DIGITAL)
+ * 2. Supabase Real-Time Broadcast & Postgres CDC Subscription Service (Tabel: SIMPEL DIGITAL)
  * Menggunakan dua kanal terpisah (Broadcast + Postgres CDC) agar perubahan tampil instan
- * di semua pengguna & perangkat tanpa harus refresh halaman.
+ * di semua pengguna & perangkat tanpa stuck dan tanpa harus refresh halaman.
  */
 const BROADCAST_CHANNEL_NAME = 'simpel_digital_broadcast_v1';
 const CDC_CHANNEL_NAME = 'simpel_digital_cdc_v1';
@@ -175,12 +171,12 @@ const scheduleBroadcastReconnect = () => {
     }
     isBroadcastSubscribed = false;
     initBroadcastChannel();
-  }, 1500);
+  }, 1200);
 };
 
 const scheduleCdcReconnect = () => {
   if (cdcReconnectTimer || isDisposingCdc || typeof window === 'undefined') return;
-  const delayMs = Math.min(15000, 2000 * Math.pow(1.6, cdcReconnectAttempt));
+  const delayMs = Math.min(12000, 1500 * Math.pow(1.5, cdcReconnectAttempt));
   cdcReconnectAttempt += 1;
   cdcReconnectTimer = setTimeout(() => {
     cdcReconnectTimer = null;
@@ -332,15 +328,15 @@ export const subscribeToRealtimeChanges = (callback: (type: string, payload?: an
 };
 
 export const SUPABASE_SCHEMA_SQL = `-- ==============================================================================
--- SKEMA DATABASE TUNGGAL (TABEL: "S-IMPEL DIGITAL") & SUPABASE REALTIME
--- Proyek Supabase: imkgruibwecjdlmbugkz
--- URL: https://imkgruibwecjdlmbugkz.supabase.co
--- Nama Tabel Utama (Table Editor): S-IMPEL DIGITAL
+-- SKEMA DATABASE UTAMA (TABEL: "SIMPEL DIGITAL") & SUPABASE REALTIME
+-- Proyek Supabase: mrbrmkbtidbtubzfhykd
+-- URL: https://mrbrmkbtidbtubzfhykd.supabase.co
+-- Nama Proyek / Tabel Utama (Table Editor): SIMPEL DIGITAL
 -- Jalankan seluruh skrip ini di menu "SQL Editor" pada Dashboard Supabase Anda.
 -- ==============================================================================
 
--- 1. TABEL UTAMA: public."S-IMPEL DIGITAL"
-CREATE TABLE IF NOT EXISTS public."S-IMPEL DIGITAL" (
+-- 1. TABEL UTAMA: public."SIMPEL DIGITAL" (Memuat seluruh data aplikasi secara lengkap)
+CREATE TABLE IF NOT EXISTS public."SIMPEL DIGITAL" (
     "id" TEXT PRIMARY KEY,
     "entity_type" TEXT NOT NULL,
     "data" JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -349,6 +345,9 @@ CREATE TABLE IF NOT EXISTS public."S-IMPEL DIGITAL" (
     "kategori" TEXT DEFAULT '',
     "role" TEXT DEFAULT '',
     "username" TEXT DEFAULT '',
+    "phone" TEXT DEFAULT '',
+    "asalInstansi" TEXT DEFAULT '',
+    "paketLomba" TEXT DEFAULT '',
     "mataLombaId" TEXT DEFAULT '',
     "pesertaId" TEXT DEFAULT '',
     "juriId" TEXT DEFAULT '',
@@ -356,32 +355,41 @@ CREATE TABLE IF NOT EXISTS public."S-IMPEL DIGITAL" (
     "votingCategoryId" TEXT DEFAULT '',
     "totalNilai" NUMERIC DEFAULT 0,
     "jumlahVote" INTEGER DEFAULT 0,
+    "hargaTotal" NUMERIC DEFAULT 0,
     "status" TEXT DEFAULT '',
     "createdAt" TIMESTAMPTZ DEFAULT NOW(),
     "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_simpel_digital_entity_type ON public."S-IMPEL DIGITAL" ("entity_type");
-CREATE INDEX IF NOT EXISTS idx_simpel_digital_mata_lomba ON public."S-IMPEL DIGITAL" ("mataLombaId");
-CREATE INDEX IF NOT EXISTS idx_simpel_digital_peserta ON public."S-IMPEL DIGITAL" ("pesertaId");
-CREATE INDEX IF NOT EXISTS idx_simpel_digital_status ON public."S-IMPEL DIGITAL" ("status");
+-- Pastikan kolom tambahan selalu tersedia jika tabel sudah dibuat sebelumnya
+ALTER TABLE public."SIMPEL DIGITAL" ADD COLUMN IF NOT EXISTS "phone" TEXT DEFAULT '';
+ALTER TABLE public."SIMPEL DIGITAL" ADD COLUMN IF NOT EXISTS "asalInstansi" TEXT DEFAULT '';
+ALTER TABLE public."SIMPEL DIGITAL" ADD COLUMN IF NOT EXISTS "paketLomba" TEXT DEFAULT '';
+ALTER TABLE public."SIMPEL DIGITAL" ADD COLUMN IF NOT EXISTS "hargaTotal" NUMERIC DEFAULT 0;
+
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_entity_type ON public."SIMPEL DIGITAL" ("entity_type");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_mata_lomba ON public."SIMPEL DIGITAL" ("mataLombaId");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_peserta ON public."SIMPEL DIGITAL" ("pesertaId");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_status ON public."SIMPEL DIGITAL" ("status");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_username ON public."SIMPEL DIGITAL" ("username");
+CREATE INDEX IF NOT EXISTS idx_simpel_digital_updated_at ON public."SIMPEL DIGITAL" ("updatedAt" DESC);
 
 -- ==============================================================================
 -- 2. ROW LEVEL SECURITY (RLS) & POLICY AKSES PENUH (ANON / GUEST & AUTHENTICATED)
 -- ==============================================================================
-ALTER TABLE public."S-IMPEL DIGITAL" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public."SIMPEL DIGITAL" ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "Allow anon full access S-IMPEL DIGITAL" ON public."S-IMPEL DIGITAL";
-CREATE POLICY "Allow anon full access S-IMPEL DIGITAL"
-ON public."S-IMPEL DIGITAL"
+DROP POLICY IF EXISTS "Allow anon full access SIMPEL DIGITAL" ON public."SIMPEL DIGITAL";
+CREATE POLICY "Allow anon full access SIMPEL DIGITAL"
+ON public."SIMPEL DIGITAL"
 FOR ALL
 TO anon
 USING (true)
 WITH CHECK (true);
 
-DROP POLICY IF EXISTS "Allow authenticated full access S-IMPEL DIGITAL" ON public."S-IMPEL DIGITAL";
-CREATE POLICY "Allow authenticated full access S-IMPEL DIGITAL"
-ON public."S-IMPEL DIGITAL"
+DROP POLICY IF EXISTS "Allow authenticated full access SIMPEL DIGITAL" ON public."SIMPEL DIGITAL";
+CREATE POLICY "Allow authenticated full access SIMPEL DIGITAL"
+ON public."SIMPEL DIGITAL"
 FOR ALL
 TO authenticated
 USING (true)
@@ -391,61 +399,61 @@ WITH CHECK (true);
 -- 3. HAK AKSES SCHEMA PUBLIC (MEMASTIKAN CRUD & REALTIME BERJALAN LANCAR)
 -- ==============================================================================
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT ALL PRIVILEGES ON TABLE public."S-IMPEL DIGITAL" TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE public."SIMPEL DIGITAL" TO anon, authenticated;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
 
 -- ==============================================================================
--- 4. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "S-IMPEL DIGITAL"
+-- 4. REPLICA IDENTITY FULL & PUBLIKASI SUPABASE REALTIME PADA TABEL "SIMPEL DIGITAL"
 -- (Dijalankan tepat setelah tabel dibuat agar Realtime selalu aktif 100%)
 -- ==============================================================================
-ALTER TABLE public."S-IMPEL DIGITAL" REPLICA IDENTITY FULL;
+ALTER TABLE public."SIMPEL DIGITAL" REPLICA IDENTITY FULL;
 
 DO $$
 BEGIN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public."S-IMPEL DIGITAL";
+    ALTER PUBLICATION supabase_realtime ADD TABLE public."SIMPEL DIGITAL";
 EXCEPTION
     WHEN duplicate_object THEN NULL;
 END $$;
 
 -- ==============================================================================
--- 5. STORAGE BUCKET: S-IMPEL DIGITAL & POLICY AKSES PUBLIK (AMAN TERISOLASI)
+-- 5. STORAGE BUCKET: SIMPEL DIGITAL & POLICY AKSES PUBLIK (AMAN TERISOLASI)
 -- ==============================================================================
 DO $$
 BEGIN
     INSERT INTO storage.buckets (id, name, public)
-    VALUES ('S-IMPEL DIGITAL', 'S-IMPEL DIGITAL', true)
+    VALUES ('SIMPEL DIGITAL', 'SIMPEL DIGITAL', true)
     ON CONFLICT (id) DO UPDATE SET public = true;
 
-    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Read" ON storage.objects;
-    CREATE POLICY "S-IMPEL DIGITAL Public Read"
+    DROP POLICY IF EXISTS "SIMPEL DIGITAL Public Read" ON storage.objects;
+    CREATE POLICY "SIMPEL DIGITAL Public Read"
     ON storage.objects FOR SELECT
     TO anon, authenticated
-    USING (bucket_id = 'S-IMPEL DIGITAL');
+    USING (bucket_id = 'SIMPEL DIGITAL');
 
-    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Insert" ON storage.objects;
-    CREATE POLICY "S-IMPEL DIGITAL Public Insert"
+    DROP POLICY IF EXISTS "SIMPEL DIGITAL Public Insert" ON storage.objects;
+    CREATE POLICY "SIMPEL DIGITAL Public Insert"
     ON storage.objects FOR INSERT
     TO anon, authenticated
-    WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+    WITH CHECK (bucket_id = 'SIMPEL DIGITAL');
 
-    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Update" ON storage.objects;
-    CREATE POLICY "S-IMPEL DIGITAL Public Update"
+    DROP POLICY IF EXISTS "SIMPEL DIGITAL Public Update" ON storage.objects;
+    CREATE POLICY "SIMPEL DIGITAL Public Update"
     ON storage.objects FOR UPDATE
     TO anon, authenticated
-    USING (bucket_id = 'S-IMPEL DIGITAL')
-    WITH CHECK (bucket_id = 'S-IMPEL DIGITAL');
+    USING (bucket_id = 'SIMPEL DIGITAL')
+    WITH CHECK (bucket_id = 'SIMPEL DIGITAL');
 
-    DROP POLICY IF EXISTS "S-IMPEL DIGITAL Public Delete" ON storage.objects;
-    CREATE POLICY "S-IMPEL DIGITAL Public Delete"
+    DROP POLICY IF EXISTS "SIMPEL DIGITAL Public Delete" ON storage.objects;
+    CREATE POLICY "SIMPEL DIGITAL Public Delete"
     ON storage.objects FOR DELETE
     TO anon, authenticated
-    USING (bucket_id = 'S-IMPEL DIGITAL');
+    USING (bucket_id = 'SIMPEL DIGITAL');
 
     GRANT USAGE ON SCHEMA storage TO anon, authenticated;
     GRANT ALL PRIVILEGES ON TABLE storage.buckets TO anon, authenticated;
     GRANT ALL PRIVILEGES ON TABLE storage.objects TO anon, authenticated;
 EXCEPTION
     WHEN OTHERS THEN
-        RAISE NOTICE 'Storage bucket/policy dilewati (%). Silakan buat bucket "S-IMPEL DIGITAL" (Public) lewat menu Storage jika diperlukan.', SQLERRM;
+        RAISE NOTICE 'Storage bucket/policy dilewati (%). Silakan buat bucket "SIMPEL DIGITAL" (Public) lewat menu Storage jika diperlukan.', SQLERRM;
 END $$;`;
